@@ -299,6 +299,9 @@ body.is-pro .pro-tag { display: none; }
 /*PLAN*/
 </script>
 <script>
+/*SONGS*/
+</script>
+<script>
 /*HARMONY*/
 </script>
 <script>
@@ -365,7 +368,7 @@ body.is-pro .pro-tag { display: none; }
   // ---------- Analysis ----------
   async function run(samples, source) {
     stopAll();
-    state.samples = samples; state.source = source; state.locked = {}; state.sel = -1;
+    state.samples = samples; state.source = source; state.locked = {}; state.sel = -1; state.songName = null;
     const long = samples.length > SR * 20;
     state.busy = true;
     ['recBtn', 'sampleBtn', 'playBtn'].forEach((id) => ($(id).disabled = true));
@@ -879,11 +882,10 @@ body.is-pro .pro-tag { display: none; }
     const ok = await saveFile(window.MusicXML.xmlToMXL(scoreXml()), base + '.mxl', 'application/vnd.recordare.musicxml', base + '.mxl.zip');
     if (ok) $('exportStatus').textContent = window.claude ? 'Saved. Rename it to end in .mxl, then open it in your notation app.' : `Downloaded ${base}.mxl with all ${state.arr.parts.length} parts and the chord names.`;
   });
-  $('practiceBtn').addEventListener('click', () => {
+  $('practiceBtn').addEventListener('click', async () => {
     if (needPro('Choir Practice with your harmonies') || !state.arr) return;
-    const ok = store.set('smm-practice-score', JSON.stringify({ xml: scoreXml(), name: 'My song with harmony' }));
-    if (ok) location.href = 'practice.html?from=harmony';
-    else $('exportStatus').textContent = 'This song is too big to pass along directly. Export it as .mxl, then open that file in Choir Practice.';
+    try { await window.Songs.send({ name: state.songName ? state.songName + ' with harmony' : 'My song with harmony', xml: scoreXml(), from: 'harmony' }, 'practice.html'); }
+    catch (e) { $('exportStatus').textContent = e.message; }
   });
   $('wavBtn').addEventListener('click', async () => {
     if (needPro('Downloading the mix') || !state.arr) return;
@@ -1043,7 +1045,21 @@ body.is-pro .pro-tag { display: none; }
   refreshPlan();
   showSeg();
   if (store.get('harmony-view') === 'sheet') showTab('sheet');
-  run(exampleSing(), EXAMPLE);
+  (async () => {
+    // A recording sent from Hum to Piano ("Add harmony"), else the example
+    const sent = window.Songs.idFromUrl();
+    const song = sent ? await window.Songs.get(sent) : null;
+    if (song && song.audio && song.sr === SR) {
+      const max = Math.round(maxSec() * SR);
+      const cut = song.audio.length > max + SR / 2;
+      await run(cut ? song.audio.subarray(0, max) : song.audio, song.name + (cut ? ` (first ${fmtTime(maxSec())})` : ''));
+      state.songName = song.name;
+      setStatus(`Your tune from Hum to Piano. ${doneMsg()}` + (!cut ? '' : ` Free uses the first ${fmtTime(maxSec())}. Pro takes whole songs up to 5 minutes.`), !state.arr);
+    } else {
+      if (sent) setStatus('That recording is no longer in My songs. Here is the example instead.', true);
+      await run(exampleSing(), EXAMPLE);
+    }
+  })();
   let lastW = window.innerWidth;
   window.addEventListener('resize', () => { drawRoll(); if (window.innerWidth !== lastW) { lastW = window.innerWidth; } });
   if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', drawRoll);

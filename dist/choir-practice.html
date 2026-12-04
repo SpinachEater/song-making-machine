@@ -57,6 +57,12 @@ header h1 { font-family: var(--f-display); font-weight: 800; font-size: clamp(2r
 header p { margin: 8px 0 0; color: var(--muted); max-width: 64ch; }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 20px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .panel h2 { font-family: var(--f-display); font-weight: 600; font-size: 1.3rem; margin: 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.songs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.songs li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); min-width: 0; }
+.songs .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.songs .nm small { display: block; white-space: normal; font-weight: 400; color: var(--muted); font-size: 0.82rem; }
+.songs li.on .nm { color: var(--accent); }
+.songs-head { font-weight: 600; font-size: 0.95rem; margin: 0; }
 .panel h2 .num { font: 700 0.85rem var(--f-mono); width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--accent); color: var(--accent-ink); flex: none; }
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .btn { appearance: none; position: relative; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: 500 0.95rem var(--f-body); padding: 9px 14px; border-radius: 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; text-decoration: none; }
@@ -191,6 +197,10 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
     </div>
     <div class="status" id="musicStatus">Export your piece as MusicXML from MuseScore, Finale, Sibelius or Dorico, or read it from a photo in Photo to Sheet Music. Many choir parts are also free as MusicXML on <a href="https://musescore.com" target="_blank" rel="noopener">MuseScore</a> and <a href="https://www.cpdl.org" target="_blank" rel="noopener">CPDL</a>.</div>
     <div class="facts" id="facts" hidden></div>
+    <div id="songsBox" hidden>
+      <p class="songs-head">My songs</p>
+      <ul class="songs" id="songs"></ul>
+    </div>
   </section>
 
   <section class="panel" aria-labelledby="partTitle" id="partPanel" hidden>
@@ -1107,6 +1117,130 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
 
 </script>
 <script>
+// My songs: one library of songs shared by every page, kept in the browser (IndexedDB).
+// Pages hand music to each other through it, so a page can pass along a big score or a
+// whole recording, and Choir Practice can list everything you have sent or opened.
+//
+//   Songs.save({ name, from, xml?, audio?, sr? }) -> id      (the same score saved twice is kept once)
+//   Songs.get(id) -> song | null
+//   Songs.list() -> [{ id, name, from, created, updated, hasXml, hasAudio, seconds }]  newest first
+//   Songs.remove(id)
+//   Songs.send(song, page) -> saves it, then opens page?song=id   (throws if it can't be saved)
+//   Songs.idFromUrl() -> the ?song= id of this page, or null
+//
+// `from` says which page made it: 'hum', 'harmony', 'photo', 'file' or 'example'.
+// Recordings are big, so only the latest 5 are kept.
+// If the browser won't keep data (some private windows), one score at a time is passed
+// through localStorage instead, as the pages did before.
+(function (root) {
+  'use strict';
+  const DB = 'song-making-machine', STORE = 'songs', FALLBACK = 'smm-song-fallback';
+  const KEEP_RECORDINGS = 5;
+  let dbp = null;
+
+  function open() {
+    if (dbp) return dbp;
+    dbp = new Promise((resolve, reject) => {
+      let req;
+      try { req = root.indexedDB.open(DB, 1); } catch (e) { reject(e); return; }
+      req.onupgradeneeded = () => {
+        const s = req.result.createObjectStore(STORE, { keyPath: 'id', autoIncrement: true });
+        s.createIndex('key', 'key', { unique: false });
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+      req.onblocked = () => reject(new Error('blocked'));
+    });
+    dbp.catch(() => { dbp = null; });
+    return dbp;
+  }
+  function tx(mode, fn) {
+    return open().then((db) => new Promise((resolve, reject) => {
+      const t = db.transaction(STORE, mode);
+      const s = t.objectStore(STORE);
+      let out;
+      Promise.resolve(fn(s, (v) => { out = v; })).catch(reject);
+      t.oncomplete = () => resolve(out);
+      t.onerror = () => reject(t.error);
+      t.onabort = () => reject(t.error || new Error('aborted'));
+    }));
+  }
+  const req = (r) => new Promise((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
+
+  // A short fingerprint of a score, so saving the same music again doesn't add a copy
+  function keyOf(song) {
+    if (!song.xml) return null;
+    const s = song.xml;
+    let h = 5381;
+    for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+    return h.toString(36) + '.' + s.length.toString(36);
+  }
+
+  const lsGet = () => { try { return JSON.parse(root.localStorage.getItem(FALLBACK) || 'null'); } catch (e) { return null; } };
+
+  async function save(song) {
+    const now = Date.now();
+    const rec = { name: song.name || 'Untitled', from: song.from || 'file', xml: song.xml || null, audio: song.audio || null, sr: song.sr || null, key: keyOf(song), created: now, updated: now };
+    try {
+      return await tx('readwrite', async (s, done) => {
+        if (rec.key) {
+          const same = await req(s.index('key').getAll(rec.key));
+          const hit = same.find((x) => x.xml === rec.xml);
+          if (hit) { hit.updated = now; if (song.name) hit.name = song.name; hit.from = rec.from; s.put(hit); done(hit.id); return; }
+        }
+        done(await req(s.add(rec)));
+        // Recordings are big: keep only the latest few
+        if (rec.audio) {
+          const all = (await req(s.getAll())).filter((x) => x.audio).sort((a, b) => b.updated - a.updated);
+          all.slice(KEEP_RECORDINGS).forEach((x) => s.delete(x.id));
+        }
+      });
+    } catch (e) {
+      // No IndexedDB here: pass one score along through localStorage
+      if (rec.audio) throw new Error('This browser won’t keep recordings between pages.');
+      try { root.localStorage.setItem(FALLBACK, JSON.stringify(Object.assign(rec, { id: 'local' }))); } catch (e2) { throw new Error('This song is too big to pass along in this browser. Export it as .mxl and open the file instead.'); }
+      return 'local';
+    }
+  }
+
+  async function get(id) {
+    if (id == null) return null;
+    if (id === 'local') return lsGet();
+    const n = Number(id);
+    if (!Number.isFinite(n)) return null;
+    try { return (await tx('readonly', async (s, done) => done(await req(s.get(n))))) || null; } catch (e) { return null; }
+  }
+
+  async function list() {
+    let all = [];
+    try { all = await tx('readonly', async (s, done) => done(await req(s.getAll()))); } catch (e) { const l = lsGet(); all = l ? [l] : []; }
+    return all
+      .map((x) => ({ id: x.id, name: x.name, from: x.from, created: x.created, updated: x.updated, hasXml: !!x.xml, hasAudio: !!x.audio, seconds: x.audio && x.sr ? x.audio.length / x.sr : 0 }))
+      .sort((a, b) => b.updated - a.updated);
+  }
+
+  async function remove(id) {
+    if (id === 'local') { try { root.localStorage.removeItem(FALLBACK); } catch (e) {} return; }
+    try { await tx('readwrite', (s) => { s.delete(Number(id)); }); } catch (e) {}
+  }
+
+  async function send(song, page) {
+    const id = await save(song);
+    root.location.href = page + (page.includes('?') ? '&' : '?') + 'song=' + encodeURIComponent(id);
+    return id;
+  }
+
+  function idFromUrl() {
+    try { return new URLSearchParams(root.location.search).get('song'); } catch (e) { return null; }
+  }
+
+  const api = { save, get, list, remove, send, idFromUrl };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.Songs = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
 // Choir practice: the parts a singer can pick, live pitch detection, and scoring.
 // Works in the browser and in Node (for tests). Uses the pitch finder in engine.js.
 //
@@ -1431,7 +1565,7 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
   const savePrefs = () => store.set('smm-practice-prefs', JSON.stringify(prefs));
   const state = {
     xml: null, score: null, lines: [], mine: null, vols: {}, solo: null, mode: prefs.mode || 'learn',
-    osmd: null, cursorBeats: [], session: null, latest: new Map(), summary: null, songKey: '', name: '',
+    osmd: null, cursorBeats: [], session: null, latest: new Map(), summary: null, songKey: '', name: '', songId: null,
   };
   const myLine = () => state.lines.find((l) => l.id === state.mine);
 
@@ -1446,7 +1580,11 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
     const lines = P.buildLines(score);
     if (!lines.length) throw new Error('No singable parts were found in this file.');
     Object.assign(state, { xml, score, lines, name: score.title || name || 'Your score', songKey: hash(xml), latest: new Map(), summary: null });
-    if (remember) store.set('smm-practice-score', JSON.stringify({ xml, name }));
+    if (remember) {
+      try { state.songId = await window.Songs.save({ name: state.name, xml, from: typeof remember === 'string' ? remember : 'file' }); } catch (e) { state.songId = null; }
+      store.set('smm-practice-last', state.songId == null ? null : String(state.songId));
+      renderSongs();
+    }
     // Your part: the one you picked last time with the same voice name, else the top line
     const prev = prefs.voice && lines.find((l) => l.guess === prefs.voice || l.name === prefs.voice);
     state.mine = (prev || lines[0]).id;
@@ -1478,10 +1616,43 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
   });
   $('exampleBtn').addEventListener('click', async () => {
     try {
-      await openMusic(EXAMPLE, 'Bach chorale BWV 66.6', true);
+      await openMusic(EXAMPLE, 'Bach chorale BWV 66.6', 'example');
       setStatus('Opened the example: a Bach chorale for soprano, alto, tenor and bass. Pick your part below.', 'ok');
     } catch (err) { setStatus(err.message, 'err'); }
   });
+
+  // ---------- My songs (shared with the other pages, src/songs.js) ----------
+  const FROM = { example: 'example', hum: 'from Hum to Piano', harmony: 'from Auto Harmony', photo: 'read from a photo', file: 'opened from a file' };
+  async function renderSongs() {
+    const all = (await window.Songs.list()).filter((x) => x.hasXml);
+    const ul = $('songs');
+    ul.textContent = '';
+    $('songsBox').hidden = !all.length;
+    all.slice(0, 30).forEach((x) => {
+      const li = document.createElement('li');
+      li.classList.toggle('on', String(x.id) === String(state.songId));
+      const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = x.name;
+      const sm = document.createElement('small'); sm.textContent = `${FROM[x.from] || ''}, ${new Date(x.updated).toLocaleDateString()}`; nm.appendChild(sm);
+      const op = document.createElement('button'); op.className = 'btn'; op.type = 'button'; op.textContent = 'Open';
+      op.addEventListener('click', () => openSong(x.id));
+      const del = document.createElement('button'); del.className = 'btn'; del.type = 'button'; del.textContent = 'Remove'; del.setAttribute('aria-label', 'Remove ' + x.name);
+      del.addEventListener('click', async () => { await window.Songs.remove(x.id); if (String(x.id) === String(state.songId)) store.set('smm-practice-last', null); renderSongs(); });
+      li.append(nm, op, del);
+      ul.appendChild(li);
+    });
+  }
+  async function openSong(id, msg) {
+    const song = await window.Songs.get(id);
+    if (!song || !song.xml) { setStatus('That song is no longer in My songs.', 'err'); renderSongs(); return false; }
+    try {
+      await openMusic(song.xml, song.name, false);
+      state.songId = song.id;
+      store.set('smm-practice-last', String(song.id));
+      setStatus(msg ? msg(song) : `Opened ${state.name}. Pick your part below.`, 'ok');
+    } catch (err) { setStatus(err.message || 'That song could not be opened.', 'err'); }
+    renderSongs();
+    return true;
+  }
 
   // ---------- Parts and mix ----------
   const MODES = {
@@ -2153,15 +2324,22 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
   refreshPlan();
   Plan.onChange((pro) => { if (!pro) $('trainerOn').checked = false; refreshPlan(); if (state.summary) renderSummary(); });
   (async () => {
-    // Music sent from Photo to Sheet Music, or the score from last time
-    const from = new URLSearchParams(location.search).get('from');
-    const saved = store.get('smm-practice-score');
-    if (!saved) return;
-    try {
-      const { xml, name } = JSON.parse(saved);
-      await openMusic(xml, name, false);
-      setStatus(from === 'photo' ? `Opened the music you read in Photo to Sheet Music. Check the parts below; photo reading can get some rhythms wrong.` : from === 'harmony' ? `Opened your song from Auto Harmony. Pick the harmony part you want to learn below.` : `Opened ${state.name} from last time.`, 'ok');
-    } catch (e) { store.set('smm-practice-score', null); }
+    // A score saved by an older version of the app moves into My songs
+    const old = store.get('smm-practice-score');
+    if (old) {
+      try { const o = JSON.parse(old); const id = await window.Songs.save({ name: o.name, xml: o.xml, from: 'file' }); if (!store.get('smm-practice-last')) store.set('smm-practice-last', String(id)); } catch (e) {}
+      store.set('smm-practice-score', null);
+    }
+    // Music sent from another page, or the score from last time
+    const sent = window.Songs.idFromUrl();
+    const SENT = {
+      photo: () => 'Opened the music you read in Photo to Sheet Music. Check the parts below; photo reading can get some rhythms wrong.',
+      harmony: () => 'Opened your song from Auto Harmony. Pick the harmony part you want to learn below.',
+      hum: () => 'Opened your tune from Hum to Piano. Sing along to practise it.',
+    };
+    if (sent) await openSong(sent, (song) => (SENT[song.from] || (() => `Opened ${song.name}.`))());
+    else if (await window.Songs.get(store.get('smm-practice-last'))) await openSong(store.get('smm-practice-last'), (song) => `Opened ${song.name} from last time.`);
+    else renderSongs();
   })();
 
   // For automated tests

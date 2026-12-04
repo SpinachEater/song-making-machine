@@ -39,6 +39,7 @@ Known limits of homr: it reads pitch and rhythm on treble and bass clef, not dyn
 - `src/piano.js` is the small piano synthesizer built with the Web Audio API, shared by both modules.
 - `src/score.js` reads MusicXML (and compressed `.mxl`) into timed notes for playback, with ties, chords, several voices and staves, pickup bars and tempo marks.
 - `app/photo.html` is the Photo to Sheet Music page: camera and photo input, a page view with a cleaner "scan look", the reader call, the score drawn with [OpenSheetMusicDisplay](https://opensheetmusicdisplay.org), `.mxl` export, and playback with a speed control and per-line on/off so a singer can hear just their part.
+- `src/songs.js` is My songs: one library of scores and recordings in the browser (IndexedDB), shared by every page. Pages hand music to each other through it (`practice.html?song=3`), so big scores and whole recordings pass along, and Choir Practice lists everything you have sent or opened. Hum to Piano's "Add harmony" sends the recording to Auto Harmony; "Practise it" sends the notes to Choir Practice.
 - `src/plan.js` is the one Free/Pro switch every page asks (until store purchases exist it is a "Try Pro" preview kept in the browser; purchases will plug in here).
 - `src/practice.js` is the Choir Practice logic: it splits a score into singable lines (a staff with two voices, or a voice written as chords, becomes two lines), names them soprano, alto, tenor and bass from the part names or their ranges, finds the pitch of your voice live from the microphone (with the same pitch finder as the other modules, `HumEngine.liveDetector`, on the latest 40 ms of sound), and scores each note: in tune (full marks within 25 cents, any octave), on time (full marks within 80 ms of the beat), and sung or missed. It sums a run into an overall mark, a mark per bar, the hardest bars and plain-words tips (flat, sharp, sinking over the song, high notes flat, early, late).
 - `app/practice.html` is the Choir Practice page: part picker with volume and solo per part, three listening modes (my part loud, blend, others only), speed, repeat a section, count-in and metronome, a timing allowance for Bluetooth headphones, a moving lane of your notes with your voice drawn over it, the sheet music with a cursor, and the results.
@@ -51,6 +52,7 @@ Known limits of homr: it reads pitch and rhythm on treble and bass clef, not dyn
 ```
 node test/all.js             # every test below, with a summary (the "Tests" GitHub workflow runs this on each pull request)
 node test/plan-page.test.js  # one Pro switch shared by all pages (needs Playwright, run node build.js first)
+node test/songs-page.test.js # My songs and the hand-offs between pages (needs Playwright, run node build.js first)
 node test/engine.test.js     # synthetic hum tests
 node test/notation.test.js   # rhythm, key and bar tests
 node test/messy.test.js      # messy human-like humming at each clean-up level

@@ -118,6 +118,9 @@ details ul { padding-left: 1.2em; margin: 8px 0 0; }
 #sheet svg .vf-stavenote.on [stroke]:not([stroke="none"]) { stroke: var(--accent); }
 #sheet .msg { color: var(--muted); padding: 16px; }
 .sheet-bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-size: 0.9rem; color: var(--muted); }
+.next-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding-top: 14px; border-top: 1px solid var(--line); }
+.next-row .lbl { font-weight: 600; }
+.next-row .status { flex-basis: 100%; }
 .export-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .export-row .status { flex: 1; min-width: 200px; }
 .sheet-bar .facts { font: 500 0.85rem var(--f-mono); color: var(--ink); }
@@ -215,6 +218,12 @@ details ul { padding-left: 1.2em; margin: 8px 0 0; }
       <label class="toggle"><input type="checkbox" id="tuneChk" checked> Allow for overall sharp or flat</label>
     </div>
     <div class="status" id="tuneInfo"></div>
+    <div class="next-row">
+      <span class="lbl">Take it further</span>
+      <button class="btn" id="harmonyBtn" type="button">Add harmony</button>
+      <button class="btn" id="practiseBtn" type="button">Practise it in Choir Practice</button>
+      <span class="status" id="nextStatus"></span>
+    </div>
   </section>
 
   <details>
@@ -243,6 +252,9 @@ details ul { padding-left: 1.2em; margin: 8px 0 0; }
 </script>
 <script>
 /*PLAN*/
+</script>
+<script>
+/*SONGS*/
 </script>
 <script>
 (function () {
@@ -657,6 +669,25 @@ details ul { padding-left: 1.2em; margin: 8px 0 0; }
     ex.textContent = 'Downloaded ' + base + '.mxl. Open it in your notation app.';
   }
   $('exportBtn').addEventListener('click', exportMxl);
+
+  // ---------- Take it further: hand the tune to another page through My songs (src/songs.js) ----------
+  function tuneName() {
+    return state.source.startsWith('Example') ? 'Twinkle, Twinkle (example)' : 'Hummed tune ' + new Date().toLocaleDateString();
+  }
+  async function sendTo(page, song) {
+    const st = $('nextStatus');
+    st.classList.remove('err');
+    if (!state.samples || !state.notes.length) { st.textContent = 'Record or upload a hum first.'; st.classList.add('err'); return; }
+    try { await window.Songs.send(song(), page); }
+    catch (e) { st.textContent = e.message; st.classList.add('err'); }
+  }
+  // Auto Harmony gets the recording itself, and works out chords and harmony parts around it
+  $('harmonyBtn').addEventListener('click', () => sendTo('harmony.html', () => ({ name: tuneName(), audio: state.samples, sr: SR, from: 'hum' })));
+  // Choir Practice gets the notes as sheet music, to sing along with
+  $('practiseBtn').addEventListener('click', () => sendTo('practice.html', () => {
+    const music = window.Notation.transcribe(state.notes, { timeSig: $('timeSig').value });
+    return { name: tuneName(), xml: window.MusicXML.toMusicXML(music, { title: tuneName(), date: new Date() }), from: 'hum' };
+  }));
   const CLEAN_HINTS = {
     off: 'Shows every pitch change your voice made, including slides and wobbles.',
     light: 'Ignores tiny blips. Keeps most of what your voice did.',

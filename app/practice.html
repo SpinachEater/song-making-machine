@@ -57,6 +57,12 @@ header h1 { font-family: var(--f-display); font-weight: 800; font-size: clamp(2r
 header p { margin: 8px 0 0; color: var(--muted); max-width: 64ch; }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 20px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .panel h2 { font-family: var(--f-display); font-weight: 600; font-size: 1.3rem; margin: 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.songs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.songs li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); min-width: 0; }
+.songs .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.songs .nm small { display: block; white-space: normal; font-weight: 400; color: var(--muted); font-size: 0.82rem; }
+.songs li.on .nm { color: var(--accent); }
+.songs-head { font-weight: 600; font-size: 0.95rem; margin: 0; }
 .panel h2 .num { font: 700 0.85rem var(--f-mono); width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--accent); color: var(--accent-ink); flex: none; }
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .btn { appearance: none; position: relative; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: 500 0.95rem var(--f-body); padding: 9px 14px; border-radius: 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; text-decoration: none; }
@@ -191,6 +197,10 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
     </div>
     <div class="status" id="musicStatus">Export your piece as MusicXML from MuseScore, Finale, Sibelius or Dorico, or read it from a photo in Photo to Sheet Music. Many choir parts are also free as MusicXML on <a href="https://musescore.com" target="_blank" rel="noopener">MuseScore</a> and <a href="https://www.cpdl.org" target="_blank" rel="noopener">CPDL</a>.</div>
     <div class="facts" id="facts" hidden></div>
+    <div id="songsBox" hidden>
+      <p class="songs-head">My songs</p>
+      <ul class="songs" id="songs"></ul>
+    </div>
   </section>
 
   <section class="panel" aria-labelledby="partTitle" id="partPanel" hidden>
@@ -314,6 +324,9 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
 /*PLAN*/
 </script>
 <script>
+/*SONGS*/
+</script>
+<script>
 /*PRACTICE*/
 </script>
 <script>
@@ -358,7 +371,7 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
   const savePrefs = () => store.set('smm-practice-prefs', JSON.stringify(prefs));
   const state = {
     xml: null, score: null, lines: [], mine: null, vols: {}, solo: null, mode: prefs.mode || 'learn',
-    osmd: null, cursorBeats: [], session: null, latest: new Map(), summary: null, songKey: '', name: '',
+    osmd: null, cursorBeats: [], session: null, latest: new Map(), summary: null, songKey: '', name: '', songId: null,
   };
   const myLine = () => state.lines.find((l) => l.id === state.mine);
 
@@ -373,7 +386,11 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
     const lines = P.buildLines(score);
     if (!lines.length) throw new Error('No singable parts were found in this file.');
     Object.assign(state, { xml, score, lines, name: score.title || name || 'Your score', songKey: hash(xml), latest: new Map(), summary: null });
-    if (remember) store.set('smm-practice-score', JSON.stringify({ xml, name }));
+    if (remember) {
+      try { state.songId = await window.Songs.save({ name: state.name, xml, from: typeof remember === 'string' ? remember : 'file' }); } catch (e) { state.songId = null; }
+      store.set('smm-practice-last', state.songId == null ? null : String(state.songId));
+      renderSongs();
+    }
     // Your part: the one you picked last time with the same voice name, else the top line
     const prev = prefs.voice && lines.find((l) => l.guess === prefs.voice || l.name === prefs.voice);
     state.mine = (prev || lines[0]).id;
@@ -405,10 +422,43 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
   });
   $('exampleBtn').addEventListener('click', async () => {
     try {
-      await openMusic(EXAMPLE, 'Bach chorale BWV 66.6', true);
+      await openMusic(EXAMPLE, 'Bach chorale BWV 66.6', 'example');
       setStatus('Opened the example: a Bach chorale for soprano, alto, tenor and bass. Pick your part below.', 'ok');
     } catch (err) { setStatus(err.message, 'err'); }
   });
+
+  // ---------- My songs (shared with the other pages, src/songs.js) ----------
+  const FROM = { example: 'example', hum: 'from Hum to Piano', harmony: 'from Auto Harmony', photo: 'read from a photo', file: 'opened from a file' };
+  async function renderSongs() {
+    const all = (await window.Songs.list()).filter((x) => x.hasXml);
+    const ul = $('songs');
+    ul.textContent = '';
+    $('songsBox').hidden = !all.length;
+    all.slice(0, 30).forEach((x) => {
+      const li = document.createElement('li');
+      li.classList.toggle('on', String(x.id) === String(state.songId));
+      const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = x.name;
+      const sm = document.createElement('small'); sm.textContent = `${FROM[x.from] || ''}, ${new Date(x.updated).toLocaleDateString()}`; nm.appendChild(sm);
+      const op = document.createElement('button'); op.className = 'btn'; op.type = 'button'; op.textContent = 'Open';
+      op.addEventListener('click', () => openSong(x.id));
+      const del = document.createElement('button'); del.className = 'btn'; del.type = 'button'; del.textContent = 'Remove'; del.setAttribute('aria-label', 'Remove ' + x.name);
+      del.addEventListener('click', async () => { await window.Songs.remove(x.id); if (String(x.id) === String(state.songId)) store.set('smm-practice-last', null); renderSongs(); });
+      li.append(nm, op, del);
+      ul.appendChild(li);
+    });
+  }
+  async function openSong(id, msg) {
+    const song = await window.Songs.get(id);
+    if (!song || !song.xml) { setStatus('That song is no longer in My songs.', 'err'); renderSongs(); return false; }
+    try {
+      await openMusic(song.xml, song.name, false);
+      state.songId = song.id;
+      store.set('smm-practice-last', String(song.id));
+      setStatus(msg ? msg(song) : `Opened ${state.name}. Pick your part below.`, 'ok');
+    } catch (err) { setStatus(err.message || 'That song could not be opened.', 'err'); }
+    renderSongs();
+    return true;
+  }
 
   // ---------- Parts and mix ----------
   const MODES = {
@@ -1080,15 +1130,22 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
   refreshPlan();
   Plan.onChange((pro) => { if (!pro) $('trainerOn').checked = false; refreshPlan(); if (state.summary) renderSummary(); });
   (async () => {
-    // Music sent from Photo to Sheet Music, or the score from last time
-    const from = new URLSearchParams(location.search).get('from');
-    const saved = store.get('smm-practice-score');
-    if (!saved) return;
-    try {
-      const { xml, name } = JSON.parse(saved);
-      await openMusic(xml, name, false);
-      setStatus(from === 'photo' ? `Opened the music you read in Photo to Sheet Music. Check the parts below; photo reading can get some rhythms wrong.` : from === 'harmony' ? `Opened your song from Auto Harmony. Pick the harmony part you want to learn below.` : `Opened ${state.name} from last time.`, 'ok');
-    } catch (e) { store.set('smm-practice-score', null); }
+    // A score saved by an older version of the app moves into My songs
+    const old = store.get('smm-practice-score');
+    if (old) {
+      try { const o = JSON.parse(old); const id = await window.Songs.save({ name: o.name, xml: o.xml, from: 'file' }); if (!store.get('smm-practice-last')) store.set('smm-practice-last', String(id)); } catch (e) {}
+      store.set('smm-practice-score', null);
+    }
+    // Music sent from another page, or the score from last time
+    const sent = window.Songs.idFromUrl();
+    const SENT = {
+      photo: () => 'Opened the music you read in Photo to Sheet Music. Check the parts below; photo reading can get some rhythms wrong.',
+      harmony: () => 'Opened your song from Auto Harmony. Pick the harmony part you want to learn below.',
+      hum: () => 'Opened your tune from Hum to Piano. Sing along to practise it.',
+    };
+    if (sent) await openSong(sent, (song) => (SENT[song.from] || (() => `Opened ${song.name}.`))());
+    else if (await window.Songs.get(store.get('smm-practice-last'))) await openSong(store.get('smm-practice-last'), (song) => `Opened ${song.name} from last time.`);
+    else renderSongs();
   })();
 
   // For automated tests
