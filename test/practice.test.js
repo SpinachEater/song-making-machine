@@ -1,6 +1,7 @@
 // Choir practice: live pitch detection and scoring, with synthetic singing.
 //   node test/practice.test.js
 const P = require('../src/practice.js');
+const E = require('../src/engine.js');
 
 let failed = 0;
 function check(name, ok, detail) {
@@ -9,34 +10,45 @@ function check(name, ok, detail) {
 }
 function rng(seed) { return () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296); }
 
-// ---------- Live detector: a voice-like tone, 2048 samples like the page's analyser ----------
-for (const sr of [44100, 48000]) {
+// ---------- Live detector: voice-like tones, read like the page's analyser ----------
+// The page's buffer is the smallest power of two that holds what the detector needs.
+const bufFor = (det) => new Float32Array(Math.pow(2, Math.ceil(Math.log2(det.need))));
+const TIMBRES = { 'voice-like': [1, 0.5, 0.3], bright: [1, 0.8, 0.6, 0.5, 0.4, 0.3, 0.25, 0.2] };
+for (const sr of [44100, 48000, 96000]) {
   const det = P.detector(sr);
-  let worst = 0;
-  for (let m = 40; m <= 84; m += 3) { // E2 .. C6: bass to soprano
-    const f = 440 * Math.pow(2, (m + 0.13 - 69) / 12);
-    const rand = rng(m);
-    const buf = new Float32Array(2048);
-    for (let i = 0; i < buf.length; i++) {
-      const ph = (2 * Math.PI * f * i) / sr;
-      buf[i] = 0.2 * (Math.sin(ph) + 0.5 * Math.sin(2 * ph) + 0.3 * Math.sin(3 * ph)) + 0.003 * (rand() * 2 - 1);
+  for (const [name, amps] of Object.entries(TIMBRES)) {
+    let worst = 0;
+    const wrong = [];
+    for (let m = 30; m <= 103; m++) { // F#1 .. G7: the lowest basses to the whistle notes of the highest voices
+      const f = 440 * Math.pow(2, (m + 0.13 - 69) / 12);
+      const rand = rng(m);
+      const buf = bufFor(det);
+      for (let i = 0; i < buf.length; i++) {
+        const ph = (2 * Math.PI * f * i) / sr;
+        let x = 0;
+        amps.forEach((a, k) => { if (f * (k + 1) < sr / 2.2) x += a * Math.sin((k + 1) * ph + k); });
+        buf[i] = 0.15 * x + 0.003 * (rand() * 2 - 1);
+      }
+      const r = det.detect(buf);
+      const err = r.midi == null ? 9999 : Math.abs(r.midi - (m + 0.13)) * 100;
+      if (err > 50) wrong.push(E.midiToName(m));
+      else worst = Math.max(worst, err);
     }
-    const r = det.detect(buf);
-    const err = r.midi == null ? 99 : Math.abs(r.midi - (m + 0.13)) * 100;
-    worst = Math.max(worst, err);
+    const limit = name === 'bright' ? 10 : 3;
+    check(`detector at ${sr} Hz, ${name} tone: every note from F#1 to G7 within ${limit} cents`, !wrong.length && worst < limit,
+      wrong.length ? `wrong or missed: ${wrong.join(' ')}` : `worst ${worst.toFixed(2)} cents`);
   }
-  check(`detector at ${sr} Hz: within 3 cents from E2 to C6`, worst < 3, `worst ${worst.toFixed(2)} cents`);
-  const quiet = det.detect(new Float32Array(2048).map(() => 0.00005 * (Math.random() * 2 - 1)));
+  const quiet = det.detect(bufFor(det).map(() => 0.00005 * (Math.random() * 2 - 1)));
   check(`detector at ${sr} Hz: silence is not a note`, quiet.midi == null);
 }
 {
   // Speed: 50 detections a second must take well under a second
   const det = P.detector(48000);
-  const buf = new Float32Array(2048).map((_, i) => Math.sin((2 * Math.PI * 110 * i) / 48000));
+  const buf = bufFor(det).map((_, i) => Math.sin((2 * Math.PI * 110 * i) / 48000));
   const t = Date.now();
   for (let i = 0; i < 500; i++) det.detect(buf);
   const ms = (Date.now() - t) / 500;
-  check('detector is fast enough for live use', ms < 4, `${ms.toFixed(2)} ms per detection`);
+  check('detector is fast enough for live use', ms < 4 && det.detect(buf).midi != null, `${ms.toFixed(2)} ms per detection`);
 }
 
 // ---------- Scoring ----------

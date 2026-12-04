@@ -169,15 +169,43 @@
     return tau;
   }
 
+  // Twice the sample rate for very high voices: n samples from `from` become 2n in out[], the
+  // ones in between from a 16-tap windowed sinc (the signal is already band-limited).
+  const UP_BELOW = 16, UP_MAX = 96; // periods (in samples) that get the double-rate search; its lag limit
+  const UPH = (() => {
+    const T = 8, h = new Float32Array(2 * T);
+    let sum = 0;
+    for (let i = 0; i < 2 * T; i++) {
+      const x = i - T + 0.5; // half-sample positions
+      const w = 0.42 + 0.5 * Math.cos((Math.PI * x) / T) + 0.08 * Math.cos((2 * Math.PI * x) / T);
+      h[i] = (Math.sin(Math.PI * x) / (Math.PI * x)) * w; sum += h[i];
+    }
+    for (let i = 0; i < 2 * T; i++) h[i] /= sum;
+    return h;
+  })();
+  function upsample2(src, from, n, out) {
+    const T = UPH.length >> 1, len = src.length;
+    for (let i = 0; i < n; i++) {
+      const c = from + i;
+      out[2 * i] = c < len ? src[c] : 0;
+      let acc = 0;
+      for (let j = 0; j < 2 * T; j++) { const q = c - T + 1 + j; if (q >= 0 && q < len) acc += UPH[j] * src[q]; }
+      out[2 * i + 1] = acc;
+    }
+    return out;
+  }
+
   // Set up pitch tracking. Three passes:
-  //  1. every frame: pYIN candidates on a half-rate copy (4x less work than full rate)
+  //  1. every frame: pYIN candidates on a half-rate copy (4x less work than full rate); high
+  //     voices are searched again at full rate, and the very highest at twice the rate
   //  2. a path search picks one candidate (or "no pitch") per frame for the whole recording
-  //  3. the chosen period is refined at full rate, so accuracy is unchanged by the half rate
+  //  3. the chosen period is refined at full rate (twice the rate for the very highest notes),
+  //     so accuracy is unchanged by the half rate
   // Returns {total, run(from, to), finish(), frames}; frames are {t, rms, midi|null, conf, vp}.
   function pitchTracker(samples, sr, opts) {
     opts = opts || {};
-    const minF = opts.minF || 65;   // ~C2
-    const maxF = opts.maxF || 1100; // ~C#6
+    const minF = opts.minF || 45;   // ~F#1, below the lowest notes of a choir bass
+    const maxF = opts.maxF || 3500; // ~A7, above the whistle notes of the highest sopranos (G7)
     const hop = Math.round(sr * 0.01);
     const win = Math.round(sr * 0.03);
     const minTau = Math.max(2, Math.floor(sr / maxF));
@@ -187,6 +215,7 @@
     const hWin = win >> 1, hMin = Math.max(2, minTau >> 1), hMax = (maxTau >> 1) + 2;
     const d = new Float32Array(hMax + 2);
     const dFull = new Float32Array(maxTau + 3);
+    const UPW = 2 * win + 2 * UP_MAX + 8, up = new Float32Array(UPW), dUp = new Float32Array(2 * UP_MAX + 4);
     const starts = [];
     for (let start = 0; start + frameLen <= samples.length; start += hop) starts.push(start);
     const nF = starts.length;
@@ -199,12 +228,15 @@
       rms[k] = Math.sqrt(e / win);
     }
     const gate = loudnessGate(rms);
+    // How close each frame is to the loudest the voice gets around it (see rough voices below)
+    const near = nearPeak(rms, 15, 8, 16);
     const K = 6; // candidates kept per frame
     const cTau = new Float32Array(nF * K), cP = new Float32Array(nF * K), cVal = new Float32Array(nF * K);
     const cN = new Uint8Array(nF);
     const tmpT = new Float32Array(32), tmpP = new Float32Array(32), tmpV = new Float32Array(32);
     const b = opts.beta || 11.3; // Beta(2, 11.3): thresholds around 0.15
     const guard = opts.octaveGuard === undefined ? [2, 0.02] : opts.octaveGuard;
+    const rough = opts.roughVoices !== false;
     // Frames overlap by two thirds, so the products x[i] * x[i + tau] are shared: for each lag,
     // one running sum over the whole chunk gives every frame's correlation by subtraction
     // (three times less work than frame by frame). Then d(tau) = E(0) + E(tau) - 2 r(tau).
@@ -260,17 +292,41 @@
           cmndf(samples, starts[k], win, lim + 1, dFull);
           n = pyinDips(dFull, minTau, lim, b, tmpT, tmpP, tmpV, 32, guard);
           scale = 1;
+          // Very high voices (above about C6, up to whistle notes near G7): a period under 16
+          // samples is still too coarse here, as a dip between two samples looks shallow and the
+          // octave below wins. Search once more on a copy at twice the sample rate.
+          top = -1;
+          for (let i = 0; i < n; i++) if (top < 0 || tmpP[i] > tmpP[top]) top = i;
+          if (top >= 0 && tmpT[top] < UP_BELOW) {
+            const lim2 = Math.min(UP_MAX, Math.ceil(4 * tmpT[top] * 2.6) + 2);
+            upsample2(samples, starts[k], win + (lim2 >> 1) + 2, up);
+            cmndf(up, 0, 2 * win, lim2 + 1, dUp);
+            n = pyinDips(dUp, 2 * minTau, lim2, b, tmpT, tmpP, tmpV, 32, guard);
+            scale = 0.5;
+          }
         }
         // keep the K most likely
         const order = Array.from({ length: n }, (_, i) => i).sort((x, y) => tmpP[y] - tmpP[x]).slice(0, K);
         n = order.length;
+        let psum = 0, dmin = 1;
         for (let j = 0; j < n; j++) {
           const i = order[j];
           cTau[k * K + j] = scale * tmpT[i]; // full-rate period
           cP[k * K + j] = tmpP[i] * gate[k];
           cVal[k * K + j] = tmpV[i];
+          psum += cP[k * K + j];
+          if (tmpV[i] < dmin) dmin = tmpV[i];
         }
         cN[k] = n;
+        // Rough voices (a low voice near the bottom of its range, a creaky or breathy one) repeat
+        // less exactly, so their dips are shallower and the odds above call them unsure. Sound
+        // that still clearly repeats (deepest dip 0.25 or less, fading out by 0.65) and is near
+        // the loudest the voice gets around it counts as voice: its odds are raised to that.
+        if (rough && n && psum > 0) {
+          const x = (0.65 - dmin) / 0.4;
+          const want = (x <= 0 ? 0 : x >= 1 ? 1 : x) * gate[k] * near[k];
+          if (want > psum) for (let j = 0; j < n; j++) cP[k * K + j] *= want / psum;
+        }
       }
     }
     const frames = new Array(nF);
@@ -282,7 +338,11 @@
         let midi = null, conf = 0;
         if (j >= 0) {
           const t0 = cTau[k * K + j];
-          const tau = refinePeriod(samples, starts[k], win, Math.max(minTau, Math.floor(t0) - 3), Math.min(maxTau + 2, Math.ceil(t0) + 3));
+          let tau;
+          if (t0 < UP_BELOW) { // very high: refine at twice the sample rate
+            upsample2(samples, starts[k], win + Math.ceil(t0) + 6, up);
+            tau = refinePeriod(up, 0, 2 * win, Math.max(2 * minTau, Math.floor(2 * t0) - 3), Math.ceil(2 * t0) + 3) / 2;
+          } else tau = refinePeriod(samples, starts[k], win, Math.max(minTau, Math.floor(t0) - 3), Math.min(maxTau + 2, Math.ceil(t0) + 3));
           midi = freqToMidi(sr / tau);
           conf = 1 - cVal[k * K + j];
         }
@@ -322,6 +382,20 @@
       g[i] = x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
     }
     return g;
+  }
+
+  // 1 for frames within `full` dB of the loudest frame up to `span` frames either side, 0 for
+  // frames `none` dB or more below it, in between in proportion.
+  function nearPeak(rms, span, full, none) {
+    const n = rms.length, out = new Float32Array(n);
+    const db = Array.from(rms, (r) => 20 * Math.log10(r + 1e-9));
+    for (let k = 0; k < n; k++) {
+      let mx = -Infinity;
+      for (let j = Math.max(0, k - span); j <= Math.min(n - 1, k + span); j++) if (db[j] > mx) mx = db[j];
+      const x = (db[k] - mx + none) / (none - full);
+      out[k] = x <= 0 ? 0 : x >= 1 ? 1 : x;
+    }
+    return out;
   }
 
   // Viterbi path over each frame's candidates plus a "no pitch" state. Costs (in nats):
@@ -774,11 +848,12 @@
   }
 
   // Live pitch of the latest bit of microphone sound (Choir Practice). The same YIN search
-  // and refinement as above, on one frame at the end of the buffer.
+  // and refinement as above, on one frame at the end of the buffer. Same range as the
+  // tracker: the lowest bass notes (F#1) up to the whistle notes of the highest voices (G7).
   //   const det = liveDetector(sampleRate); det.need = samples it reads; det.detect(buf) -> {midi|null, rms, conf}
   function liveDetector(sr, opts) {
     opts = opts || {};
-    const minF = opts.minF || 70, maxF = opts.maxF || 1100;
+    const minF = opts.minF || 45, maxF = opts.maxF || 3500;
     const threshold = opts.threshold || 0.15;
     const f = sr >= 32000 ? 2 : 1; // search at half rate when the rate is high: 4x less work
     const sr2 = sr / f;
@@ -788,6 +863,11 @@
     const d = new Float32Array(maxTau + 2);
     const half = new Float32Array(win + maxTau + 2);
     const fullWin = win * f;
+    // Very high notes are checked again at full rate: at half rate their period is only a few
+    // samples, the dip can miss the threshold, and the search lands an octave down (so any
+    // pitch found above 700 Hz is checked; the true one could be 1400 Hz or more).
+    const highBelow = Math.round(sr / 700), fullMin = Math.max(2, Math.floor(sr / maxF));
+    const dFull = new Float32Array(Math.ceil(1.25 * highBelow) + 6);
     return {
       need,
       detect(buf) {
@@ -800,7 +880,11 @@
         const r = f === 2 ? yinFrame(halfRate(buf, off, half.length, half), 0, win, minTau, maxTau, d, threshold)
           : yinFrame(buf, off, win, minTau, maxTau, d, threshold);
         if (!(r.f > 0)) return { midi: null, rms, conf: 0 };
-        const t0 = f / r.f; // period at full rate
+        let t0 = f / r.f; // period at full rate
+        if (f === 2 && t0 < highBelow) {
+          const r2 = yinFrame(buf, off, fullWin, fullMin, Math.min(dFull.length - 2, Math.ceil(t0 * 1.25) + 2), dFull, threshold);
+          if (r2.f > 0) t0 = 1 / r2.f;
+        }
         const period = refinePeriod(buf, off, fullWin, Math.max(2, Math.floor(t0) - 2 * f), Math.ceil(t0) + 2 * f);
         return { midi: freqToMidi(sr / period), rms, conf: r.conf };
       },

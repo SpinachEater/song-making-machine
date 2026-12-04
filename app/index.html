@@ -668,13 +668,18 @@ details.fine .tag { margin-left: 6px; }
     const col = { line: cssVar('--line'), black: cssVar('--key-black'), muted: cssVar('--muted'), accent: cssVar('--accent'), track: cssVar('--track'), ink: cssVar('--ink'), surface: cssVar('--surface'), accentInk: cssVar('--accent-ink'), tuned: cssVar('--warn') };
     g.fillStyle = col.surface; g.fillRect(0, 0, W, H);
 
-    const pts = state.frames.filter((f) => f.midi !== null);
+    // Rows shown: the notes and most of your pitch line, so the line stays in view even where
+    // no note formed
+    const sungMidi = state.frames.filter((f) => f.midi !== null).map((f) => f.midi).sort((a, b) => a - b);
+    const span = state.notes.map((n) => n.midi);
+    if (sungMidi.length >= 10) span.push(Math.floor(sungMidi[Math.floor(sungMidi.length * 0.02)]), Math.ceil(sungMidi[Math.ceil(sungMidi.length * 0.98) - 1]));
     let lo, hi;
-    if (state.notes.length) {
-      lo = Math.min(...state.notes.map((n) => n.midi)) - 2;
-      hi = Math.max(...state.notes.map((n) => n.midi)) + 2;
+    if (span.length) {
+      lo = Math.min(...span) - 2;
+      hi = Math.max(...span) + 2;
     } else { lo = 55; hi = 72; }
     if (hi - lo < 12) { const c = (hi + lo) / 2; lo = Math.floor(c - 6); hi = Math.ceil(c + 6); }
+    state.rows = { lo, hi };
     const dur = state.samples ? state.samples.length / SR : 10;
     const left = 44, right = 8;
     const rowH = H / (hi - lo + 1);

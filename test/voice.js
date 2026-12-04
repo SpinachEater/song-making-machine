@@ -333,6 +333,59 @@ function sing(notes, o = {}) {
 // ---- Scoring
 
 // Frame scores in the MIREX style. est: [{t, midi|null}]
+// Whistle register: the very top of the highest voices (up to G7 and beyond). Nearly a pure
+// tone with a touch of the 2nd harmonic, scoops into notes, vibrato, breath noise and
+// optionally room echo. Same answers as sing().
+//   notes: [{midi, beats}] or midi numbers; o: {seed, bpm, h2, h3, vibrato, scoop, gap (s, 0 = joined),
+//   breath, noise (dB below the voice), reverb}
+function whistle(notes, o = {}) {
+  o = { seed: 1, bpm: 120, h2: 0.08, h3: 0, vibrato: 0.25, vibRate: 5.8, scoop: 0.5, gap: 0.08, breath: 0.03, noise: 40, reverb: 0, level: 0.3, ...o };
+  const rand = rng(o.seed), g = rand.gauss;
+  const list = notes.map((n) => (typeof n === 'number' ? { midi: n, beats: 1 } : n));
+  const beat = 60 / o.bpm;
+  const pre = Math.round(0.25 * SR), total = pre + Math.round((list.reduce((a, n) => a + (n.beats || 1) * beat, 0) + 0.3) * SR);
+  const out = new Float32Array(total), ref = new Float32Array(total).fill(NaN), on = new Uint8Array(total);
+  const truth = [];
+  let s = pre, ph = 0;
+  list.forEach((n, idx) => {
+    const len = Math.round((n.beats || 1) * beat * SR), gap = Math.min(Math.round(o.gap * SR), len >> 2);
+    const joined = o.gap === 0 && idx > 0;
+    const off = 0.05 * g(), vib = o.vibrato * (0.7 + 0.6 * rand()), sc = joined ? 0 : -o.scoop * (0.5 + rand());
+    truth.push({ start: s / SR, end: (s + len - gap) / SR, midi: n.midi });
+    for (let i = 0; i < len - gap; i++, s++) {
+      const t = i / SR, rest = (len - gap - i) / SR;
+      const m = n.midi + off + (t < 0.06 ? sc * (1 - t / 0.06) : 0) + vib * Math.sin(2 * Math.PI * o.vibRate * t) * Math.min(1, t / 0.2);
+      const f = 440 * Math.pow(2, (m - 69) / 12);
+      ph += (2 * Math.PI * f) / SR;
+      let x = Math.sin(ph);
+      if (2 * f < SR / 2) x += o.h2 * Math.sin(2 * ph + 0.3);
+      if (3 * f < SR / 2) x += o.h3 * Math.sin(3 * ph + 1);
+      const env = joined ? Math.min(1, rest / 0.03) : Math.min(1, t / 0.02, rest / 0.03);
+      out[s] = env * (x + o.breath * g());
+      ref[s] = m; on[s] = 1;
+    }
+    s += gap;
+  });
+  if (o.reverb > 0) for (const [ms, a] of [[23, 0.5], [41, 0.35], [67, 0.25], [97, 0.15]]) {
+    const dl = Math.round((ms * SR) / 1000);
+    for (let i = total - 1; i >= dl; i--) out[i] += o.reverb * a * out[i - dl];
+  }
+  let pk = 0;
+  for (let i = 0; i < total; i++) pk = Math.max(pk, Math.abs(out[i]));
+  const noise = (o.level / Math.SQRT2) * Math.pow(10, -o.noise / 20);
+  for (let i = 0; i < total; i++) out[i] = (out[i] * o.level) / (pk || 1) + noise * g();
+  const at = (tt) => Math.round(tt * SR);
+  const pitchAt = (tt) => { const i = at(tt); return i >= 0 && i < total ? ref[i] : NaN; };
+  // fair to score: not within 30 ms of a note's start or end
+  const careAt = (tt) => {
+    const i = at(tt), w = Math.round(0.03 * SR);
+    if (i < 0 || i >= total) return false;
+    for (const k of [i - w, i + w]) if ((k >= 0 && k < total ? on[k] : 0) !== on[i]) return false;
+    return true;
+  };
+  return { samples: out, sr: SR, notes: truth, pitchAt, careAt };
+}
+
 function scoreFrames(v, est) {
   let voicedRef = 0, unvoicedRef = 0, hit = 0, chroma = 0, octave = 0, vRecall = 0, vFalse = 0;
   const errs = [];
@@ -423,4 +476,4 @@ function resample(x, from, to) {
   return y;
 }
 
-module.exports = { sing, scoreFrames, scoreNotes, editDistance, readWav, resample, parse, midiToHz, hzToMidi, VOWELS, CONS, SR, rng };
+module.exports = { sing, whistle, scoreFrames, scoreNotes, editDistance, readWav, resample, parse, midiToHz, hzToMidi, VOWELS, CONS, SR, rng };

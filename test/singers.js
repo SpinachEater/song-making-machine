@@ -34,9 +34,44 @@ const SINGERS = [
   ['sloppy scoops and sags', tune('birthday', 0), { seed: 24, scoop: 1.6, scoopP: 1, sag: 1.0, intonation: 0.3, bpm: 92, vowels: 'aou', cons: 'hm' }],
 ];
 
+// Low voices: tunes at the very bottom of a man's range (a rock riff that walks down to B1, a
+// bass line, the lowest notes of a choir bass) and a rough, creaky voice through a laptop mic,
+// which is how a voice sounds when a tune sits low for it. Sung twice each, notes detached.
+const twice = (base, steps, beats) => {
+  const once = steps.map((s, i) => ({ midi: base + s, beats: beats[i] }));
+  return once.concat(once);
+};
+const RIFF = [[0, 0, 3, 0, -2, -4, -5], [1.5, 0.5, 0.75, 0.75, 0.5, 2, 2]]; // E E G E D C B from E2
+const LOW_SINGERS = [
+  ['low riff, rough voice, laptop', twice(40, ...RIFF), { seed: 41, bpm: 120, vowels: 'o', cons: 'd', legato: 0, jitter: 0.02, shimmer: 0.15, breath: 0.1, fryP: 0.5, phone: 90, noise: 28 }],
+  ['low riff, hummed, laptop', twice(40, ...RIFF), { seed: 42, bpm: 110, legato: 0, jitter: 0.012, shimmer: 0.1, breath: 0.08, phone: 100, noise: 28 }],
+  ['low riff, "dun", echoey', twice(40, [0, 3, 5, 0, -2, -4, -5], [1, 1, 1, 1, 1, 1.5, 1.5]), { seed: 43, bpm: 130, vowels: 'u', cons: 'dn', legato: 0, jitter: 0.015, shimmer: 0.12, breath: 0.1, fryP: 0.3, phone: 80, noise: 25, reverb: 0.1 }],
+  ['bass line from D2, "da"', twice(38, [0, 0, 5, 7, 5, 3, 0], [1, 1, 1, 1, 1, 1, 2]), { seed: 44, bpm: 100, vowels: 'a', cons: 'd', legato: 0, jitter: 0.01, phone: 70, noise: 30 }],
+  ['lowest bass, G1 to C2', twice(31, [0, 2, 4, 5, 4, 2, 0], [1, 1, 1, 1, 1, 1, 2]), { seed: 45, bpm: 90, vowels: 'o', cons: 'h', legato: 0.3, jitter: 0.01, noise: 32 }],
+];
+
+// High voices: a soprano up to high C, a coloratura run up to F6, and the whistle register
+// (C6 to G7: nearly a pure tone), with a leap up from the chest voice, breath and echo.
+const HIGH_SINGERS = [
+  ['soprano to high C, words', P('C5 E5 G5 C6 G5 E5 C5'), { seed: 51, formants: 1.25, vowels: 'aeo', cons: 'l', bpm: 100 }],
+  ['coloratura run to F6', P('A5 C6 D6 E6 F6 E6 C6 A5').map((m) => ({ midi: m, beats: 0.75 })), { seed: 52, formants: 1.3, vowels: 'ai', cons: 'l', bpm: 110, vibrato: 0.4 }],
+  ['whistle notes up to G7', P('C6 E6 G6 C7 E7 G7 E7 C7 G6 E6 C6'), { seed: 53, bpm: 130 }, 'whistle'],
+  ['whistle, breathy, echoey', P('G6 C7 E7 G7 F#7 E7 C7'), { seed: 54, bpm: 120, breath: 0.12, noise: 30, reverb: 0.3, h2: 0.3 }, 'whistle'],
+  ['leap from chest voice to G7', P('C4 G4 C5 G5 C6 G6 C7 G7 C4'), { seed: 55, bpm: 110, gap: 0, h2: 0.4, h3: 0.2 }, 'whistle'],
+];
+
 function take(i) {
   const [label, notes, o] = SINGERS[i];
   return { label, ...V.sing(notes, o) };
 }
+function takeLow(i) {
+  const [label, notes, o] = LOW_SINGERS[i];
+  return { label, ...V.sing(notes, o) };
+}
 
-module.exports = { TUNES, tune, SINGERS, take };
+function takeHigh(i) {
+  const [label, notes, o, kind] = HIGH_SINGERS[i];
+  return { label, ...(kind === 'whistle' ? V.whistle(notes, o) : V.sing(notes, o)) };
+}
+
+module.exports = { TUNES, tune, SINGERS, take, LOW_SINGERS, takeLow, HIGH_SINGERS, takeHigh };

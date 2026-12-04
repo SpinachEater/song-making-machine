@@ -601,9 +601,11 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false } });
     const src = ac.createMediaStreamSource(stream);
     const an = ac.createAnalyser();
-    an.fftSize = 2048;
+    const det = P.detector(ac.sampleRate);
+    // Enough sound for the lowest notes the detector follows (about 50 ms; more on 96 kHz devices)
+    an.fftSize = Math.min(32768, Math.pow(2, Math.ceil(Math.log2(det.need))));
     src.connect(an);
-    mic = { stream, src, an, buf: new Float32Array(an.fftSize), det: P.detector(ac.sampleRate), noise: 0.002, last: [] };
+    mic = { stream, src, an, buf: new Float32Array(an.fftSize), det, noise: 0.002, last: [] };
     return mic;
   }
   function closeMic() {
@@ -619,7 +621,7 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
     const r = mic.det.detect(mic.buf);
     // A slowly adapting noise floor, so room noise is not taken for singing
     if (r.rms < mic.noise) mic.noise = Math.max(0.0005, r.rms); else mic.noise += (r.rms - mic.noise) * 0.002;
-    const voiced = r.midi != null && r.rms > Math.max(0.004, mic.noise * 3) && r.midi > 30 && r.midi < 96;
+    const voiced = r.midi != null && r.rms > Math.max(0.004, mic.noise * 3) && r.midi > 29 && r.midi < 106; // F#1 to A7
     const when = ac.currentTime - (mic.det.need / 2) / ac.sampleRate - latency();
     const at = positionAt(when);
     if (!at) return;
