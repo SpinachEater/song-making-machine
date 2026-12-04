@@ -1,5 +1,6 @@
 // Builds single-file pages from the app/ templates with the src/ modules inlined.
 //   docs/index.html  + dist/hum-to-piano.html            Hum to Piano
+//   docs/harmony.html + dist/auto-harmony.html           Auto Harmony
 //   docs/photo.html  + dist/photo-to-sheet-music.html    Photo to Sheet Music
 //   docs/practice.html + dist/choir-practice.html        Choir Practice
 // docs/ pages are full standalone pages (open in any browser, or host on GitHub Pages);
@@ -14,11 +15,13 @@ const inline = {
   '/*PIANO*/': () => read('src/piano.js'),
   '/*SCORE*/': () => read('src/score.js'),
   '/*PRACTICE*/': () => read('src/practice.js'),
+  '/*HARMONY*/': () => read('src/harmony.js'),
   '/*EXAMPLE_SCORE*/': () => JSON.stringify(read('test/fixtures/bach-bwv66.6.musicxml')),
   '/*EXAMPLE_PHOTO*/': () => 'data:image/jpeg;base64,' + fs.readFileSync(path.join(__dirname, 'app/assets/example-photo.jpg')).toString('base64'),
 };
 const pages = [
   { src: 'app/index.html', docs: 'docs/index.html', dist: 'dist/hum-to-piano.html' },
+  { src: 'app/harmony.html', docs: 'docs/harmony.html', dist: 'dist/auto-harmony.html' },
   { src: 'app/photo.html', docs: 'docs/photo.html', dist: 'dist/photo-to-sheet-music.html' },
   { src: 'app/practice.html', docs: 'docs/practice.html', dist: 'dist/choir-practice.html' },
 ];

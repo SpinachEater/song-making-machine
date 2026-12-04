@@ -1,8 +1,9 @@
 # Song Making Machine
 
-Make songs with your voice. Three modules so far:
+Make songs with your voice. Four modules so far:
 
 - **Hum to Piano** (`docs/index.html`): hum a tune for up to 10 seconds, see each note you hummed, and hear it played back on piano.
+- **Auto Harmony** (`docs/harmony.html`): sing a melody, and the app picks pop chords for it and writes harmony parts around your voice (a high and a low backing vocal plus bass, or a four-part choir arrangement), then plays them with your recording. Change any chord, export all parts as `.mxl`, download the mix as `.wav`, or send the parts to Choir Practice to learn one.
 - **Photo to Sheet Music** (`docs/photo.html`): photograph the pages of a score (or open a PDF of it; each PDF page is drawn as an image in the browser with PDF.js and read the same way), see them as sheet music pages, read the notes into MusicXML (export as `.mxl`), and play them back on piano. Playback is a full-version feature; until store purchases exist, a free "preview" switch unlocks it.
 - **Choir Practice** (`docs/practice.html`): open a MusicXML or `.mxl` score (or send one from Photo to Sheet Music), pick your part, set how loud each part plays, and sing along. The app plays the choir on piano, shows your pitch live against your part, and scores how in tune and on time you are. Works without the sheet music reader server.
 
@@ -40,6 +41,8 @@ Known limits of homr: it reads pitch and rhythm on treble and bass clef, not dyn
 - `app/photo.html` is the Photo to Sheet Music page: camera and photo input, a page view with a cleaner "scan look", the reader call, the score drawn with [OpenSheetMusicDisplay](https://opensheetmusicdisplay.org), `.mxl` export, and playback with a speed control and per-line on/off so a singer can hear just their part.
 - `src/practice.js` is the Choir Practice logic: it splits a score into singable lines (a staff with two voices, or a voice written as chords, becomes two lines), names them soprano, alto, tenor and bass from the part names or their ranges, finds the pitch of your voice live from the microphone (YIN on the latest 40 ms of sound), and scores each note: in tune (full marks within 25 cents, any octave), on time (full marks within 80 ms of the beat), and sung or missed. It sums a run into an overall mark, a mark per bar, the hardest bars and plain-words tips (flat, sharp, sinking over the song, high notes flat, early, late).
 - `app/practice.html` is the Choir Practice page: part picker with volume and solo per part, three listening modes (my part loud, blend, others only), speed, repeat a section, count-in and metronome, a timing allowance for Bluetooth headphones, a moving lane of your notes with your voice drawn over it, the sheet music with a cursor, and the results.
+- `src/harmony.js` is the Auto Harmony logic: it cuts the song into chord slots (half bars in 4/4 and 6/8), scores each chord of the key by how well your notes fit it, adds how likely each chord step is in pop music (I–V–vi–IV, vi–IV–I–V, ii–V–I…) and picks the best run of chords with the Viterbi method. Then it writes the voices: pop harmonies (a third above and below you, landing on chord notes, plus a bass on the roots) or SATB (your melody as soprano, or tenor for a low voice, with smooth voice leading, root-position bass and no parallel fifths or octaves). `MusicXML.toScoreXML` writes all parts with chord symbols.
+- `app/harmony.html` is the Auto Harmony page: recording, chord buttons (tap to change one), a piano roll of all parts, sheet music drawn with OpenSheetMusicDisplay, a mixer, "ooh" choir voices and a piano accompaniment made with the Web Audio API, and the exports.
 - `build.js` puts them together into `docs/index.html`, `docs/photo.html` (standalone) and `dist/` (page bodies).
 
 ## Develop
@@ -53,6 +56,8 @@ node test/musicxml.test.js tmp-mxl && python3 test/check_mxl.py tmp-mxl   # .mxl
 node test/score.test.js     # MusicXML reading, checked against music21 (needs Playwright)
 python3 test/omr_server.test.py   # reader server request checks and page merging
 node test/practice.test.js        # live pitch detection and scoring with synthetic singing
+node test/harmony.test.js          # chords and harmony voices on known tunes
+node test/harmony-page.test.js     # Auto Harmony in a browser (needs Playwright, run node build.js first)
 node test/practice-page.test.js   # Choir Practice in a browser with a simulated singer as the microphone (needs Playwright, run node build.js first)
 node build.js              # rebuild the pages
 ```

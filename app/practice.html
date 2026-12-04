@@ -170,6 +170,7 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
   <header>
     <nav class="modules" aria-label="Modules">
       <a href="index.html">Hum to Piano</a>
+      <a href="harmony.html">Auto Harmony</a>
       <a href="photo.html">Photo to Sheet Music</a>
       <a href="practice.html" aria-current="page">Choir Practice</a>
     </nav>
@@ -1082,7 +1083,7 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
     try {
       const { xml, name } = JSON.parse(saved);
       await openMusic(xml, name, false);
-      setStatus(from === 'photo' ? `Opened the music you read in Photo to Sheet Music. Check the parts below; photo reading can get some rhythms wrong.` : `Opened ${state.name} from last time.`, 'ok');
+      setStatus(from === 'photo' ? `Opened the music you read in Photo to Sheet Music. Check the parts below; photo reading can get some rhythms wrong.` : from === 'harmony' ? `Opened your song from Auto Harmony. Pick the harmony part you want to learn below.` : `Opened ${state.name} from last time.`, 'ok');
     } catch (e) { store.set('smm-practice-score', null); }
   })();
 
