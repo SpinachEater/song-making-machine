@@ -17,6 +17,7 @@ const TIMBRES = { 'voice-like': [1, 0.5, 0.3], bright: [1, 0.8, 0.6, 0.5, 0.4, 0
 for (const sr of [44100, 48000, 96000]) {
   const det = P.detector(sr);
   for (const [name, amps] of Object.entries(TIMBRES)) {
+    det.reset();
     let worst = 0;
     const wrong = [];
     for (let m = 30; m <= 103; m++) { // F#1 .. G7: the lowest basses to the whistle notes of the highest voices
@@ -50,6 +51,61 @@ for (const sr of [44100, 48000, 96000]) {
   const ms = (Date.now() - t) / 500;
   check('detector is fast enough for live use', ms < 4 && det.detect(buf).midi != null, `${ms.toFixed(2)} ms per detection`);
 }
+
+// ---------- Live pitch on the realistic test singers, run like the page ----------
+// 48 kHz microphone, a detection every 12 ms, the page's rule for what counts as singing. Checked
+// frame by frame against each singer's true pitch, and by what Choir Practice would mark (each
+// singer singing their tune as the written part) against the marks a perfect detector gives.
+const V = require('./voice.js');
+const SG = require('./singers.js');
+function liveFrames(v) {
+  const det = P.detector(48000);
+  const x = V.resample(v.samples, v.sr, 48000);
+  const n = Math.pow(2, Math.ceil(Math.log2(det.need)));
+  const out = [];
+  for (let end = n; end <= x.length; end += 576) { // 12 ms
+    const r = det.detect(x.subarray(end - n, end), end / 48000);
+    const voiced = r.midi != null && r.rms > 0.001 && r.midi > 29 && r.midi < 106; // as app/practice.html
+    out.push({ t: (end - det.need / 2) / 48000, midi: voiced ? r.midi : null });
+  }
+  return out;
+}
+function marksFor(v, frames) {
+  const ns = v.notes.map((x, i) => ({ midi: x.midi, alts: [], start: x.start, dur: x.end - x.start, beat: i, beats: 1, measure: 1 }));
+  const res = ns.map((x, i) => P.scoreNote(x, frames, { prev: ns[i - 1] }));
+  return P.summarize(ns, res);
+}
+const liveGroups = {};
+let marksOff = 0, marksN = 0, lost = 0;
+for (const [group, list, take] of [['regular', SG.SINGERS, SG.take], ['low', SG.LOW_SINGERS, SG.takeLow], ['high', SG.HIGH_SINGERS, SG.takeHigh]]) {
+  const g = (liveGroups[group] = { sum: 0, worst: 1, rough: null });
+  for (let i = 0; i < list.length; i++) {
+    const v = take(i);
+    const frames = liveFrames(v);
+    let ref = 0, hit = 0;
+    for (const fr of frames) {
+      if (!v.careAt(fr.t)) continue;
+      const p = v.pitchAt(fr.t);
+      if (isNaN(p)) continue;
+      ref++;
+      if (fr.midi != null && Math.abs(fr.midi - p) <= 0.5) hit++;
+    }
+    const right = hit / Math.max(1, ref);
+    g.sum += right / list.length; g.worst = Math.min(g.worst, right);
+    if (/rough voice/.test(v.label)) g.rough = right;
+    const truth = [];
+    for (let t = 0; t < v.samples.length / v.sr; t += 0.012) { const p = v.pitchAt(t); truth.push({ t, midi: isNaN(p) ? null : p }); }
+    const mLive = marksFor(v, frames), mTrue = marksFor(v, truth);
+    marksOff += Math.abs(mLive.overall - mTrue.overall); marksN++;
+    lost += Math.max(0, mTrue.sung - mLive.sung);
+  }
+}
+const pc = (x) => `${(100 * x).toFixed(1)}%`;
+check('live pitch: right on 93% of sung moments on average (14 singers)', liveGroups.regular.sum >= 0.93, `${pc(liveGroups.regular.sum)}, worst ${pc(liveGroups.regular.worst)}`);
+check('live pitch: low voices right on 85% on average, a rough low voice on 60%', liveGroups.low.sum >= 0.85 && liveGroups.low.rough >= 0.6, `${pc(liveGroups.low.sum)}, rough voice ${pc(liveGroups.low.rough)}`);
+check('live pitch: high voices up to G7 right on 95% on average', liveGroups.high.sum >= 0.95, `${pc(liveGroups.high.sum)}, worst ${pc(liveGroups.high.worst)}`);
+check('Choir Practice marks: within 3 points of a perfect detector, on average', marksOff / marksN <= 3, `${(marksOff / marksN).toFixed(1)} points off`);
+check('Choir Practice marks: no sung note is marked missed', lost === 0, `${lost} points of notes sung lost`);
 
 // ---------- Scoring ----------
 // A line of notes at 90 bpm; frames every 10 ms
