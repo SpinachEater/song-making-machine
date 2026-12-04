@@ -1,8 +1,9 @@
 // Reads a MusicXML score (plain .musicxml/.xml text, or a compressed .mxl file)
 // and turns it into timed notes that the piano can play.
 //
-//   Score.parse(xmlText) -> { title, parts, staves, notes, measures, bpm, duration }
-//     notes: [{ midi, start, dur, beat, beats, part, staff, voice, measure }]
+//   Score.parse(xmlText) -> { title, parts, staves, notes, measures, measureBeats, timeSig, bpm, duration }
+//     notes: [{ midi, start, dur, beat, beats, part, staff, voice, measure, lyric? }]
+//     measureBeats: start of every bar in quarter notes; timeSig: first time signature { beats, beatType }
 //     start/dur are in seconds, beat/beats in quarter notes.
 //   await Score.readFile(bytes) -> MusicXML text (unzips .mxl when needed)
 //   Score.merge([xml, xml, ...]) -> one MusicXML score from consecutive pages
@@ -58,6 +59,8 @@
     const notes = [];
     const parts = [];
     let measureCount = 0;
+    const measureBeats = [];
+    let timeSig = null;
 
     kids(rootEl, 'part').forEach((partEl, pi) => {
       const id = partEl.getAttribute('id') || 'P' + (pi + 1);
@@ -70,6 +73,7 @@
       measureCount = Math.max(measureCount, measures.length);
 
       measures.forEach((mEl, mi) => {
+        if (measureBeats[mi] == null) measureBeats[mi] = measureStart;
         let pos = 0; // in quarter notes from measure start
         let maxPos = 0;
         let lastStart = 0;
@@ -82,6 +86,7 @@
             if (time) {
               const b = num(time, 'beats', NaN), bt = num(time, 'beat-type', NaN);
               if (b && bt) beatsInBar = (b * 4) / bt;
+              if (b && bt && !timeSig) timeSig = { beats: b, beatType: bt };
             }
           } else if (tag === 'backup') {
             pos -= num(el, 'duration', 0) / divisions;
@@ -125,6 +130,12 @@
               continue;
             }
             const n = { midi, beat, beats: dur, part: pi, staff, voice, measure: mi + 1 };
+            const lyr = kid(el, 'lyric');
+            if (lyr) {
+              const words = kids(lyr, 'text').map((t) => t.textContent).join('').trim();
+              const syl = text(lyr, 'syllabic', 'single');
+              if (words) n.lyric = words + (syl === 'begin' || syl === 'middle' ? '-' : '');
+            }
             notes.push(n);
             if (ties.includes('start')) { open[key] = n; open[keyAny] = n; }
           }
@@ -163,6 +174,7 @@
     const end = notes.reduce((m, n) => Math.max(m, n.start + n.dur), 0);
     return {
       title, parts, staves, notes, measures: measureCount,
+      measureBeats: measureBeats.map((b) => b || 0), timeSig: timeSig || { beats: 4, beatType: 4 },
       tempoMap: map, bpm: Math.round(map[0].bpm), tempoGiven: tempos.length > 0, duration: end,
     };
   }
