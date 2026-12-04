@@ -1099,6 +1099,54 @@ details ul { padding-left: 1.2em; margin: 8px 0 0; }
 
 </script>
 <script>
+// Free / Pro status, shared by every page of the app.
+//   ProPlan.isPro()          -> true when Pro is on
+//   ProPlan.set(on)          turn the Pro preview on or off (for every page)
+//   ProPlan.onChange(fn)     fn(isPro) when another tab or page changes it
+// Until app store purchases exist, Pro is a free "Try Pro" preview kept in the browser's
+// memory. Store purchases will plug in here (isPro will also check the receipt), so the
+// pages don't need to change.
+(function (root) {
+  'use strict';
+  const KEY = 'smm-plan';
+  // Older pages kept their own switches: Hum to Piano used `plan`, Photo to Sheet Music
+  // used `smm-full-preview`. Any of them being on counts as Pro, and is moved to KEY.
+  const OLD = [['plan', 'pro'], ['smm-full-preview', '1']];
+  const ls = () => { try { return root.localStorage || null; } catch (e) { return null; } };
+  const get = (k) => { try { const s = ls(); return s ? s.getItem(k) : null; } catch (e) { return null; } };
+  const put = (k, v) => { try { const s = ls(); if (!s) return; if (v == null) s.removeItem(k); else s.setItem(k, v); } catch (e) {} };
+
+  function migrate() {
+    const old = OLD.some(([k, v]) => get(k) === v);
+    if (old && get(KEY) == null) put(KEY, 'pro');
+    OLD.forEach(([k]) => put(k, null));
+  }
+  migrate();
+
+  let memory = null; // used when the browser won't keep anything (private mode, blocked storage)
+  const api = {
+    isPro() {
+      const v = get(KEY);
+      return v != null ? v === 'pro' : memory === 'pro';
+    },
+    set(on) {
+      memory = on ? 'pro' : 'free';
+      put(KEY, on ? 'pro' : null);
+    },
+    onChange(fn) {
+      if (!root.addEventListener) return;
+      // Another tab changed it
+      root.addEventListener('storage', (e) => { if (e.key === KEY || e.key == null) fn(api.isPro()); });
+      // Came back to this page with the Back button after changing it on another page
+      root.addEventListener('pageshow', (e) => { if (e.persisted) fn(api.isPro()); });
+    },
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.ProPlan = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
 (function () {
   'use strict';
   const E = window.HumEngine;
@@ -1108,8 +1156,7 @@ details ul { padding-left: 1.2em; margin: 8px 0 0; }
     free: { name: 'Free', maxSec: 10, text: 'Records up to 10 seconds.' },
     pro: { name: 'Pro', maxSec: 300, text: 'Records whole songs up to 5 minutes.' },
   };
-  let plan = 'free';
-  try { if (localStorage.getItem('plan') === 'pro') plan = 'pro'; } catch (e) {}
+  let plan = window.ProPlan.isPro() ? 'pro' : 'free';
   const maxSec = () => PLANS[plan].maxSec;
   const fmtTime = (sec) => { sec = Math.max(0, Math.round(sec)); return sec < 60 ? sec + ' s' : Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); };
   function showPlan() {
@@ -1133,9 +1180,10 @@ details ul { padding-left: 1.2em; margin: 8px 0 0; }
   $('planBtn').addEventListener('click', () => {
     if (rec) return;
     plan = plan === 'pro' ? 'free' : 'pro';
-    try { localStorage.setItem('plan', plan); } catch (e) {}
+    window.ProPlan.set(plan === 'pro');
     showPlan();
   });
+  window.ProPlan.onChange((pro) => { if (!rec) { plan = pro ? 'pro' : 'free'; showPlan(); } });
 
   const state = { busy: false, cleanup: 'medium', samples: null, frames: [], notes: [], tuning: 0, source: '', playing: [], playhead: null, active: -1 };
 

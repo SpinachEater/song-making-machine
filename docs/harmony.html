@@ -1153,6 +1153,54 @@ body.is-pro .pro-tag { display: none; }
 
 </script>
 <script>
+// Free / Pro status, shared by every page of the app.
+//   ProPlan.isPro()          -> true when Pro is on
+//   ProPlan.set(on)          turn the Pro preview on or off (for every page)
+//   ProPlan.onChange(fn)     fn(isPro) when another tab or page changes it
+// Until app store purchases exist, Pro is a free "Try Pro" preview kept in the browser's
+// memory. Store purchases will plug in here (isPro will also check the receipt), so the
+// pages don't need to change.
+(function (root) {
+  'use strict';
+  const KEY = 'smm-plan';
+  // Older pages kept their own switches: Hum to Piano used `plan`, Photo to Sheet Music
+  // used `smm-full-preview`. Any of them being on counts as Pro, and is moved to KEY.
+  const OLD = [['plan', 'pro'], ['smm-full-preview', '1']];
+  const ls = () => { try { return root.localStorage || null; } catch (e) { return null; } };
+  const get = (k) => { try { const s = ls(); return s ? s.getItem(k) : null; } catch (e) { return null; } };
+  const put = (k, v) => { try { const s = ls(); if (!s) return; if (v == null) s.removeItem(k); else s.setItem(k, v); } catch (e) {} };
+
+  function migrate() {
+    const old = OLD.some(([k, v]) => get(k) === v);
+    if (old && get(KEY) == null) put(KEY, 'pro');
+    OLD.forEach(([k]) => put(k, null));
+  }
+  migrate();
+
+  let memory = null; // used when the browser won't keep anything (private mode, blocked storage)
+  const api = {
+    isPro() {
+      const v = get(KEY);
+      return v != null ? v === 'pro' : memory === 'pro';
+    },
+    set(on) {
+      memory = on ? 'pro' : 'free';
+      put(KEY, on ? 'pro' : null);
+    },
+    onChange(fn) {
+      if (!root.addEventListener) return;
+      // Another tab changed it
+      root.addEventListener('storage', (e) => { if (e.key === KEY || e.key == null) fn(api.isPro()); });
+      // Came back to this page with the Back button after changing it on another page
+      root.addEventListener('pageshow', (e) => { if (e.persisted) fn(api.isPro()); });
+    },
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.ProPlan = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
 // Auto Harmony: chooses chords for a sung melody and writes harmony parts for it.
 //
 // 1. The melody (detected notes) is written out with notation.js, which gives the key,
@@ -1586,10 +1634,7 @@ body.is-pro .pro-tag { display: none; }
   };
 
   // ---------- Plan (Free / Pro preview), shared with the other modules ----------
-  const plan = {
-    isPro() { return store.get('plan') === 'pro' || store.get('smm-full-preview') === '1'; },
-    set(on) { store.set('plan', on ? 'pro' : null); store.set('smm-full-preview', on ? '1' : null); },
-  };
+  const plan = window.ProPlan; // one switch for the whole app (src/plan.js)
   const maxSec = () => (plan.isPro() ? 300 : 10);
   const fmtTime = (sec) => { sec = Math.max(0, Math.round(sec)); return sec < 60 ? sec + ' s' : Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); };
   function refreshPlan() {
@@ -1603,13 +1648,17 @@ body.is-pro .pro-tag { display: none; }
   $('planBtn').addEventListener('click', () => {
     if (rec) return;
     plan.set(!plan.isPro());
+    afterPlanChange();
+  });
+  function afterPlanChange() {
     refreshPlan();
     if (!plan.isPro() && (state.style !== 'pop' || state.voicing !== 'pop' || Object.keys(state.locked).length)) {
       state.style = 'pop'; state.voicing = 'pop'; state.locked = {};
       showSeg(); rearrange();
       setNote('Back on Free: pop chords and pop harmonies.');
     }
-  });
+  }
+  plan.onChange(() => { if (!rec) afterPlanChange(); });
   function needPro(what) {
     if (plan.isPro()) return false;
     setNote(`${what} is part of Pro. Press “Try Pro” at the top to preview it.`, true);

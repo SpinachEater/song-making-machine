@@ -110,7 +110,7 @@ function fakeSinger() {
   check('singing 220 ms late scores lower on time', late.onTime < good.onTime - 30, `${good.onTime}% -> ${late.onTime}%`);
 
   // 3. Pro preview shows bar by bar details
-  await page.evaluate(() => { localStorage.setItem('plan', 'pro'); });
+  await page.evaluate(() => { localStorage.setItem('smm-plan', 'pro'); });
   await page.click('#resBody .pro-box button');
   await page.waitForSelector('#resBody .bar-cell');
   const cells = await page.$$eval('#resBody .bar-cell', (els) => els.map((e) => e.textContent));
