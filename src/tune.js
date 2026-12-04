@@ -39,7 +39,8 @@
 
   // Corrected pitch line for a recording.
   //   frames: from HumEngine (t, midi|null); notes: from HumEngine.framesToNotes
-  //   s: settings (a preset plus any fine-tuning)
+  //   s: settings (a preset plus any fine-tuning); s.scale: the key's notes as pitch classes
+  //      (0 = C), which the hard tune steps through on big slides (default: every semitone)
   // Returns {pitch: Float32Array (corrected MIDI per frame, NaN = no voice),
   //          shift: Float32Array (semitones to move each frame), notes: [{..., target, before, after}]}
   function correct(frames, notes, s) {
@@ -127,10 +128,34 @@
         smooth[q] += (left + (right - left) * u) - base;
       }
     }
+    // Big moves stretch the voice's tone and sound processed, so a frame that sits far from
+    // where it is headed (the bottom of a big scoop, a tracking slip) is moved at most about
+    // 2.5 semitones. The hard tune instead snaps such frames to the nearest note of the key:
+    // the stepped glide of the robotic effect.
+    const hardTune = s.speed === 0 && s.centre >= 1 && s.drift >= 1;
+    const inKey = new Array(12).fill(true);
+    if (Array.isArray(s.scale) && s.scale.length) { inKey.fill(false); s.scale.forEach((pc) => { inKey[((pc % 12) + 12) % 12] = true; }); }
+    // nearest note of the key to m; a tie goes the way the frame is headed
+    const nearestInKey = (m, toward) => {
+      let best = Math.round(m), bd = Infinity;
+      for (let c = Math.floor(m) - 6; c <= Math.ceil(m) + 6; c++) {
+        if (!inKey[((c % 12) + 12) % 12]) continue;
+        const d = Math.abs(c - m) - (Math.sign(c - m) === Math.sign(toward) ? 1e-6 : 0);
+        if (d < bd) { bd = d; best = c; }
+      }
+      return best;
+    };
+    const LIN = 1.5, KNEE = 1;
     const pitch = new Float32Array(n), shift = new Float32Array(n);
     for (let k = 0; k < n; k++) {
       if (isNaN(raw[k])) { pitch[k] = NaN; shift[k] = 0; continue; }
-      const off = isNaN(smooth[k]) ? 0 : smooth[k];
+      let off = isNaN(smooth[k]) ? 0 : smooth[k];
+      if (Math.abs(off) > LIN) {
+        if (hardTune) {
+          const tun = owner[k] >= 0 ? outNotes[owner[k]].target - outNotes[owner[k]].midi : 0;
+          off = nearestInKey(raw[k] - tun, off) + tun - raw[k];
+        } else off = Math.sign(off) * (LIN + KNEE * Math.tanh((Math.abs(off) - LIN) / KNEE));
+      }
       shift[k] = off;
       pitch[k] = raw[k] + off;
     }
@@ -198,17 +223,20 @@
       let mi = 0;
       for (let ts = s0; ts <= s1; ) {
         while (mi + 1 < marks.length && Math.abs(marks[mi + 1][0] - ts) <= Math.abs(marks[mi][0] - ts)) mi++;
-        const [maExact, P] = marks[mi];
-        const ma = Math.round(maExact), at = Math.round(ts);
+        const [ma, P] = marks[mi];
         const ratio = Math.pow(2, shiftAt(ts / sr) / 12);
-        const half = Math.round(P);
-        for (let j = -half; j <= half; j++) {
-          const src = ma + j;
-          if (src < 0 || src >= samples.length) continue;
-          const w = 0.5 + 0.5 * Math.cos((Math.PI * j) / (half + 1));
-          const dst = at + j - s0 + pad;
+        // placed to a fraction of a sample: output sample i takes the input at ma + (i - ts),
+        // read between samples, so the new pitch has no rounding jitter
+        const half = P + 1;
+        const i0 = Math.ceil(ts - half), i1 = Math.floor(ts + half);
+        for (let i = i0; i <= i1; i++) {
+          const off = i - ts;
+          const sp = ma + off, si = Math.floor(sp);
+          if (si < 0 || si + 1 >= samples.length) continue;
+          const dst = i - s0 + pad;
           if (dst < 0 || dst >= y.length) continue;
-          y[dst] += w * samples[src];
+          const w = 0.5 + 0.5 * Math.cos((Math.PI * off) / half);
+          y[dst] += w * (samples[si] + (samples[si + 1] - samples[si]) * (sp - si));
           wsum[dst] += w;
         }
         ts += Math.max(2, P / ratio);

@@ -382,7 +382,7 @@ body.is-pro .pro-tag { display: none; }
       $('progress').hidden = true;
       ['recBtn', 'sampleBtn'].forEach((id) => ($(id).disabled = false));
     }
-    state.notes = E.framesToNotes(state.frames, { autoTune: true, cleanup: 'medium' }).notes;
+    state.notes = E.framesToNotes(state.frames, { autoTune: true, cleanup: 'natural' }).notes;
     $('srcTag').textContent = source;
     $('srcTag').classList.toggle('sample', source.startsWith('Example'));
     $('rollWrap').scrollLeft = 0;

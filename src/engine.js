@@ -457,9 +457,12 @@
         if (r > best.score) best = { tonic: t, mode, score: r };
       }
     }
-    best.scale = SCALES[best.mode].map((x) => (x + best.tonic) % 12);
-    best.name = NOTE_NAMES[best.tonic] + (best.mode === 'minor' ? ' minor' : ' major');
-    return best;
+    return makeKey(best.tonic, best.mode, best.score);
+  }
+  // A key by tonic (0 = C) and mode, with its scale and a name such as "F# minor"
+  function makeKey(tonic, mode, score) {
+    mode = mode === 'minor' ? 'minor' : 'major';
+    return { tonic, mode, score: score ?? null, scale: SCALES[mode].map((x) => (x + tonic) % 12), name: NOTE_NAMES[tonic] + ' ' + mode };
   }
 
   // Robust centre of a pitch stretch: a weighted mean that ignores scoops and cracks
@@ -663,9 +666,11 @@
     const driftCents = local.length ? Math.round((Math.max(...local) - Math.min(...local)) * 100) : 0;
 
     // Nearest semitone first, then the key, then in-between notes go to the key's note
+    // The key can be given ({tonic, mode}), or 'chromatic' for no key; otherwise it is found.
     let out = notes.map((x, i) => ({ ...x, tuned: x.pitch - local[i], midi: Math.round(x.pitch - local[i]), local: local[i] }));
-    const key = out.length ? detectKey(out) : null;
-    const snap = opts.snap ?? C.snap;
+    const given = opts.key && typeof opts.key === 'object' ? makeKey(opts.key.tonic, opts.key.mode) : null;
+    const key = given || (out.length ? detectKey(out) : null);
+    const snap = opts.key === 'chromatic' ? 0 : opts.snap ?? C.snap;
     if (key && snap > 0) {
       for (const x of out) {
         const lo = Math.floor(x.tuned), frac = x.tuned - lo;
@@ -801,7 +806,7 @@
     };
   }
 
-  const api = { liveDetector, analyze, trackPitch, trackPitchAsync, framesToNotes, detectKey, CLEANUP, midiToName, midiToFreq, freqToMidi };
+  const api = { liveDetector, analyze, trackPitch, trackPitchAsync, framesToNotes, detectKey, makeKey, CLEANUP, NOTE_NAMES, midiToName, midiToFreq, freqToMidi };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.HumEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

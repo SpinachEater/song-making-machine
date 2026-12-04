@@ -96,7 +96,21 @@ check('Without flex both are fixed', Math.abs(plain.notes[0].after) <= 1 && Math
 const a440 = T.correct(frames, notes.map((n) => ({ ...n, tuning: -30 })), { ...T.settingsFor('natural'), reference: 'a440', flex: 0 });
 check('A = 440 Hz reference tunes to concert pitch', Math.abs(a440.notes[0].target - 60) < 1e-9);
 
-// 5) WAV file
+// 5) Big slides: a 7-semitone scoop is moved at most 2.5 semitones (big moves sound processed);
+//    the hard tune steps it through the notes of the key instead, the robotic glide
+const scoopFrames = [];
+for (let k = 0; k < 120; k++) scoopFrames.push({ t: 0.015 + k * 0.01, midi: k < 15 ? 58 + (7 * k) / 15 : 65, rms: 0.1 });
+const scoopNote = [{ start: 0.01, dur: 1.2, midi: 65, tuning: 0, sung: 65, i0: 0, i1: 119, name: 'F4' }];
+const tightScoop = T.correct(scoopFrames, scoopNote, T.settingsFor('tight'));
+const maxMove = Math.max(...Array.from(tightScoop.shift, Math.abs));
+check('Tight moves a big scoop at most 2.5 semitones', maxMove <= 2.5 && maxMove > 1.5, `${maxMove.toFixed(2)} semitones`);
+const hardScoop = T.correct(scoopFrames, scoopNote, { ...T.settingsFor('hard'), scale: [0, 2, 4, 5, 7, 9, 11] });
+const steps = [];
+for (let k = 0; k < 15; k++) if (Math.abs(scoopFrames[k].midi - 65) > 1.5) steps.push(hardScoop.pitch[k]);
+const inC = steps.every((m) => Math.abs(m - Math.round(m)) < 1e-6 && [0, 2, 4, 5, 7, 9, 11].includes(Math.round(m) % 12));
+check('Hard steps a big scoop through the notes of the key', steps.length >= 8 && inC && new Set(steps).size >= 3, [...new Set(steps)].join(' '));
+
+// 6) WAV file
 const w = T.wav(new Float32Array([0, 0.5, -0.5, 1]), 16000);
 check('WAV header and samples', String.fromCharCode(...w.slice(0, 4)) === 'RIFF' && w.length === 44 + 8 && new DataView(w.buffer).getInt16(46, true) === 16384);
 
