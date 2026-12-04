@@ -10,6 +10,7 @@ const path = require('path');
 const read = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
 const inline = {
   '/*ENGINE*/': () => read('src/engine.js'),
+  '/*TUNE*/': () => read('src/tune.js'),
   '/*NOTATION*/': () => read('src/notation.js'),
   '/*MUSICXML*/': () => read('src/musicxml.js'),
   '/*PIANO*/': () => read('src/piano.js'),

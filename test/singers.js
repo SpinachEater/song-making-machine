@@ -1,0 +1,42 @@
+// A fixed set of test singers and tunes, shared by the pitch and Clean up tests.
+'use strict';
+const V = require('./voice.js');
+const P = V.parse;
+
+const TUNES = {
+  twinkle: { notes: P('C4 C4 G4 G4 A4 A4 G4 F4 F4 E4 E4 D4 D4 C4'), beats: [1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 2] },
+  ode: { notes: P('E4 E4 F4 G4 G4 F4 E4 D4 C4 C4 D4 E4 E4 D4 D4'), beats: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1.5, 0.5, 2] },
+  birthday: { notes: P('G3 G3 A3 G3 C4 B3 G3 G3 A3 G3 D4 C4'), beats: [0.75, 0.25, 1, 1, 1, 2, 0.75, 0.25, 1, 1, 1, 2] },
+  leaps: { notes: P('D4 F#4 A4 D5 A4 F#4 E4 C#4 D4'), beats: [1, 1, 1, 2, 1, 1, 1, 1, 2] },
+  octaves: { notes: P('C4 C5 B4 G4 A4 B4 C5 C4 A4 G4'), beats: [2, 2, 1, 0.5, 0.5, 1, 1, 2, 2, 2] }, // "Somewhere"-style leaps
+  minor: { notes: P('A3 C4 E4 D4 C4 B3 C4 A3 G#3 A3'), beats: [1, 1, 1, 0.5, 0.5, 1, 1, 1, 1, 2] },
+  run: { notes: P('C4 D4 E4 F4 G4 A4 B4 C5 B4 A4 G4 F4 E4 D4 C4'), beats: Array(15).fill(0.5) },
+  repeats: { notes: P('E4 E4 E4 E4 E4 E4 E4 G4 C4 D4 E4'), beats: [1, 1, 2, 1, 1, 2, 1, 1, 1.5, 0.5, 4] }, // Jingle Bells
+};
+
+const tune = (name, shift = 0) => TUNES[name].notes.map((m, i) => ({ midi: m + shift, beats: TUNES[name].beats[i] }));
+
+// [label, notes, singer options]
+const SINGERS = [
+  ['hum, man, quiet room', tune('twinkle', -12), { seed: 11, bpm: 92 }],
+  ['hum, woman', tune('ode', 0), { seed: 12, formants: 1.17, bpm: 100 }],
+  ['words, man, phone mic', tune('twinkle', -12), { seed: 13, vowels: 'aeiou', cons: 'tlsnkm', phone: 150, noise: 28, bpm: 96 }],
+  ['words, woman, echoey room', tune('birthday', 5), { seed: 14, formants: 1.17, vowels: 'aiaeo', cons: 'hblt', reverb: 0.2, noise: 26, bpm: 90 }],
+  ['deep bass hum, phone mic', tune('ode', -19), { seed: 15, phone: 200, noise: 30, bpm: 88 }],
+  ['soprano, wide vibrato', tune('leaps', 7), { seed: 16, formants: 1.2, vowels: 'aaoe', cons: 'lm', vibrato: 0.6, bpm: 84 }],
+  ['breathy and shaky', tune('minor', 0), { seed: 17, breath: 0.16, jitter: 0.012, shimmer: 0.09, noise: 22, intonation: 0.25, bpm: 96 }],
+  ['fast run, joined notes', tune('run', -5), { seed: 18, legato: 0.7, bpm: 150, vowels: 'a', cons: 'l' }],
+  ['octave leaps', tune('octaves', -7), { seed: 19, vowels: 'ou', cons: 'mws', bpm: 90 }],
+  ['mains hum and noise', tune('repeats', -12), { seed: 20, hum50: 18, noise: 20, bpm: 120, vowels: 'e', cons: 'jlb' }],
+  ['child', tune('twinkle', 12), { seed: 21, formants: 1.3, vowels: 'ia', cons: 'tl', bpm: 104 }],
+  ['creaky ends and cracks', tune('minor', -12), { seed: 22, fryP: 0.8, crackP: 0.15, vowels: 'aoe', cons: 'mnl', bpm: 88 }],
+  ['flat drifting singer', tune('ode', -5).concat(tune('ode', -5)), { seed: 23, drift: -0.7, intonation: 0.2, bpm: 110 }],
+  ['sloppy scoops and sags', tune('birthday', 0), { seed: 24, scoop: 1.6, scoopP: 1, sag: 1.0, intonation: 0.3, bpm: 92, vowels: 'aou', cons: 'hm' }],
+];
+
+function take(i) {
+  const [label, notes, o] = SINGERS[i];
+  return { label, ...V.sing(notes, o) };
+}
+
+module.exports = { TUNES, tune, SINGERS, take };

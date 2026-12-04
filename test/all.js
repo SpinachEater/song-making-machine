@@ -7,6 +7,8 @@ const root = path.join(__dirname, '..');
 
 const suites = [
   ['Pitch finder', 'node', ['test/engine.test.js']],
+  ['Realistic singers', 'node', ['test/pitch.test.js']],
+  ['Pitch correction and retuning', 'node', ['test/tune.test.js']],
   ['Rhythm, key and bars', 'node', ['test/notation.test.js']],
   ['Messy humming', 'node', ['test/messy.test.js']],
   ['Long songs (Pro)', 'node', ['test/long.test.js']],

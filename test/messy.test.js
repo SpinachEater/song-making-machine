@@ -44,7 +44,7 @@ const tunes = [
   ['Happy Birthday (mid)', 'G3 G3 A3 G3 C4 B3 G3 G3 A3 G3 D4 C4'],
   ['Scale with leaps', 'D4 F#4 A4 D5 A4 F#4 E4 C#4 D4'],
 ];
-const levels = ['off', 'light', 'medium', 'strong'];
+const levels = ['off', 'gentle', 'natural', 'tight', 'hard'];
 const o = { dur: 0.42, scoop: 1.0, slideP: 0.35, vib: 0.4, crackP: 0.25, offKey: 0.25 };
 
 const strength = process.argv[2];
@@ -59,12 +59,12 @@ for (const lvl of strength ? [strength] : levels) {
       total++;
       if (JSON.stringify(got) === JSON.stringify(want)) correct++;
       extra += Math.max(0, got.length - want.length);
-      if (lvl === 'medium' && JSON.stringify(got) !== JSON.stringify(want) && process.env.VERBOSE) {
+      if (lvl === 'natural' && JSON.stringify(got) !== JSON.stringify(want) && process.env.VERBOSE) {
         console.log(`  ${label} seed ${seed}\n    want ${want.map(E.midiToName).join(' ')}\n    got  ${got.map(E.midiToName).join(' ')}`);
       }
     }
   }
   console.log(`${lvl.padEnd(7)} ${correct}/${total} tunes exactly right, ${extra} extra notes`);
-  if (lvl === 'medium' && correct < total * 0.8) fail++;
+  if (['natural', 'tight'].includes(lvl) && correct < total * 0.9) fail++;
 }
 process.exit(fail ? 1 : 0);
