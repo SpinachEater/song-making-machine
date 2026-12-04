@@ -35,7 +35,7 @@ Known limits of homr: it reads pitch and rhythm on treble and bass clef, not dyn
 - `src/engine.js` finds the pitch of your voice every 10 ms (the YIN method), then groups those pitches into notes. It ignores the little scoop at the start of each note, handles vibrato, and can allow for a singer who is a bit sharp or flat overall. A clean-up setting (off, light, medium, strong) takes each note's pitch from its steadiest stretch and removes the slides, scoops and short blips a real voice makes between notes.
 - `src/notation.js` turns those notes into written music: it estimates the tempo, picks the key signature, rounds each note to a note length (eighth, quarter, dotted quarter, half and so on), fills bars and ties notes across barlines.
 - `src/musicxml.js` writes that music as MusicXML and packs it into a compressed `.mxl` file for MuseScore, Finale, Sibelius, Dorico and other notation apps.
-- `app/index.html` is the page: recording, two views (pitch over time, and sheet music drawn with [VexFlow](https://www.vexflow.com)), and a small piano synthesizer built with the Web Audio API.
+- `app/index.html` is the page: recording, two views (pitch over time, and sheet music drawn with [OpenSheetMusicDisplay](https://opensheetmusicdisplay.org) from the same MusicXML the export writes), and a small piano synthesizer built with the Web Audio API.
 - `src/piano.js` is the small piano synthesizer built with the Web Audio API, shared by both modules.
 - `src/score.js` reads MusicXML (and compressed `.mxl`) into timed notes for playback, with ties, chords, several voices and staves, pickup bars and tempo marks.
 - `app/photo.html` is the Photo to Sheet Music page: camera and photo input, a page view with a cleaner "scan look", the reader call, the score drawn with [OpenSheetMusicDisplay](https://opensheetmusicdisplay.org), `.mxl` export, and playback with a speed control and per-line on/off so a singer can hear just their part.
@@ -45,6 +45,7 @@ Known limits of homr: it reads pitch and rhythm on treble and bass clef, not dyn
 - `app/practice.html` is the Choir Practice page: part picker with volume and solo per part, three listening modes (my part loud, blend, others only), speed, repeat a section, count-in and metronome, a timing allowance for Bluetooth headphones, a moving lane of your notes with your voice drawn over it, the sheet music with a cursor, and the results.
 - `src/harmony.js` is the Auto Harmony logic: it cuts the song into chord slots (half bars in 4/4 and 6/8), scores each chord of the key by how well your notes fit it, adds how likely each chord step is in pop music (I–V–vi–IV, vi–IV–I–V, ii–V–I…) and picks the best run of chords with the Viterbi method. Then it writes the voices: pop harmonies (a third above and below you, landing on chord notes, plus a bass on the roots) or SATB (your melody as soprano, or tenor for a low voice, with smooth voice leading, root-position bass and no parallel fifths or octaves). `MusicXML.toScoreXML` writes all parts with chord symbols.
 - `app/harmony.html` is the Auto Harmony page: recording, chord buttons (tap to change one), a piano roll of all parts, sheet music drawn with OpenSheetMusicDisplay, a mixer, "ooh" choir voices and a piano accompaniment made with the Web Audio API, and the exports.
+- `docs/vendor/` holds the two libraries the pages use (OpenSheetMusicDisplay and PDF.js), so the pages need no CDN, work offline once loaded, and can be packed into a phone app. The `dist/` copies (Claude Artifacts, one file each) load the same versions from jsDelivr instead.
 - `build.js` puts them together into `docs/index.html`, `docs/photo.html` (standalone) and `dist/` (page bodies).
 
 ## Develop
@@ -53,6 +54,7 @@ Known limits of homr: it reads pitch and rhythm on treble and bass clef, not dyn
 node test/all.js             # every test below, with a summary (the "Tests" GitHub workflow runs this on each pull request)
 node test/plan-page.test.js  # one Pro switch shared by all pages (needs Playwright, run node build.js first)
 node test/songs-page.test.js # My songs and the hand-offs between pages (needs Playwright, run node build.js first)
+node test/hum-page.test.js   # Hum to Piano's sheet music, and every page working without a CDN (needs Playwright, run node build.js first)
 node test/engine.test.js     # synthetic hum tests
 node test/notation.test.js   # rhythm, key and bar tests
 node test/messy.test.js      # messy human-like humming at each clean-up level

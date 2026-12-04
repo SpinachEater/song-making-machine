@@ -21,6 +21,13 @@ const inline = {
   '/*EXAMPLE_SCORE*/': () => JSON.stringify(read('test/fixtures/bach-bwv66.6.musicxml')),
   '/*EXAMPLE_PHOTO*/': () => 'data:image/jpeg;base64,' + fs.readFileSync(path.join(__dirname, 'app/assets/example-photo.jpg')).toString('base64'),
 };
+// Libraries: the docs/ pages load the copies in docs/vendor/ (works offline and in a phone
+// app); the dist/ pages (Claude Artifacts, a single file each) load the same versions from jsDelivr.
+const LIBS = {
+  '/*LIB:OSMD*/': { docs: 'vendor/opensheetmusicdisplay-2.2.1/opensheetmusicdisplay.min.js', dist: 'https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@2.2.1/build/opensheetmusicdisplay.min.js' },
+  '/*LIB:PDFJS*/': { docs: 'vendor/pdfjs-3.11.174/', dist: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/' },
+};
+const libs = (body, target) => Object.entries(LIBS).reduce((b, [marker, url]) => b.split(marker).join(url[target]), body);
 const pages = [
   { src: 'app/index.html', docs: 'docs/index.html', dist: 'dist/hum-to-piano.html' },
   { src: 'app/harmony.html', docs: 'docs/harmony.html', dist: 'dist/auto-harmony.html' },
@@ -32,7 +39,8 @@ fs.mkdirSync(path.join(__dirname, 'docs'), { recursive: true });
 for (const p of pages) {
   let body = read(p.src);
   for (const [marker, get] of Object.entries(inline)) if (body.includes(marker)) { const v = get(); body = body.replace(marker, () => v); }
-  fs.writeFileSync(path.join(__dirname, p.dist), body);
+  fs.writeFileSync(path.join(__dirname, p.dist), libs(body, 'dist'));
+  body = libs(body, 'docs');
   fs.writeFileSync(path.join(__dirname, p.docs), `<!doctype html>
 <html lang="en">
 <head>

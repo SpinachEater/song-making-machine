@@ -16,10 +16,8 @@ const shots = process.argv[2];
   const page = await browser.newPage({ viewport: { width: 900, height: 1400 }, acceptDownloads: true });
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  // OSMD=/path/to/opensheetmusicdisplay.min.js serves the sheet music library locally (for machines without CDN access)
-  if (!process.env.WITH_CDN) await page.route(/jsdelivr|googleapis|gstatic/, (r) => r.abort());
-  if (process.env.OSMD) // registered last, so it wins over the block above
-    await page.route(/opensheetmusicdisplay/, (r) => r.fulfill({ path: process.env.OSMD, contentType: 'application/javascript' }));
+  // The sheet music library comes from docs/vendor/, so nothing needs the internet
+  await page.route(/jsdelivr|googleapis|gstatic/, (r) => r.abort());
   const url = 'file://' + path.join(__dirname, '..', 'docs', 'harmony.html');
   await page.goto(url);
   await page.evaluate(() => localStorage.clear());
@@ -76,12 +74,11 @@ const shots = process.argv[2];
   const size = require('fs').statSync(await d.path()).size;
   check('.wav mix downloads', /\.wav$/.test(d.suggestedFilename()) && size > 400000, `${d.suggestedFilename()} ${size} bytes`);
 
-  // Sheet music tab (drawn only when the library loads)
+  // Sheet music tab
   await page.click('#tabSheet');
-  await page.waitForTimeout(process.env.WITH_CDN || process.env.OSMD ? 4000 : 300);
+  await page.waitForSelector('#score svg', { timeout: 15000 }).catch(() => {});
   const svg = await page.$('#score svg');
-  if (process.env.WITH_CDN || process.env.OSMD) check('sheet music draws all four parts', !!svg && (await page.textContent('#score')).length >= 0, await page.evaluate(() => document.querySelectorAll('#score svg').length + ' svg ' + document.querySelector('#score').textContent.slice(0, 80)));
-  else check('sheet music tab shows a clear message without the library', /could not load/.test(await page.textContent('#score')));
+  check('sheet music draws all four parts', !!svg && (await page.textContent('#score')).length >= 0, await page.evaluate(() => document.querySelectorAll('#score svg').length + ' svg ' + document.querySelector('#score').textContent.slice(0, 80)));
   if (shots) await page.screenshot({ path: shots + '/harmony-pro.png', fullPage: true });
 
   // Hand-off to Choir Practice

@@ -16,6 +16,7 @@ const suites = [
   ['Choir Practice scoring', 'node', ['test/practice.test.js']],
   ['Chords and harmony', 'node', ['test/harmony.test.js', 'tmp-harmony']],
   ['Sheet music reader server', 'python3', ['test/omr_server.test.py']],
+  ['Hum to Piano page', 'node', ['test/hum-page.test.js']],
   ['Choir Practice page', 'node', ['test/practice-page.test.js']],
   ['Auto Harmony page', 'node', ['test/harmony-page.test.js']],
   ['One Pro switch', 'node', ['test/plan-page.test.js']],
