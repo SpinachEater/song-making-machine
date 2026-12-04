@@ -260,9 +260,10 @@ body.is-pro .pro-tag { display: none; }
       <div class="row">
         <button class="btn" id="exportBtn" data-pro type="button">Export sheet music (.mxl)<span class="pro-tag">PRO</span></button>
         <button class="btn" id="wavBtn" data-pro type="button">Download the mix (.wav)<span class="pro-tag">PRO</span></button>
+        <button class="btn" id="midiBtn" data-pro type="button">Export for music apps (.mid)<span class="pro-tag">PRO</span></button>
         <button class="btn" id="practiceBtn" data-pro type="button">Learn a part in Choir Practice<span class="pro-tag">PRO</span></button>
       </div>
-      <span class="status" id="exportStatus">.mxl opens in MuseScore, Finale, Sibelius, Dorico and most notation apps.</span>
+      <span class="status" id="exportStatus">.mxl opens in notation apps such as MuseScore, Finale and Dorico. .mid opens in music apps such as GarageBand, FL Studio, BandLab and Logic.</span>
     </div>
   </section>
 
@@ -306,6 +307,9 @@ body.is-pro .pro-tag { display: none; }
 </script>
 <script>
 /*LEVEL*/
+</script>
+<script>
+/*MIDI*/
 </script>
 <script>
 /*HARMONY*/
@@ -502,15 +506,10 @@ body.is-pro .pro-tag { display: none; }
     const names = c.flat || key.acc < 0 ? ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B'] : ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
     return names[pc] + (c.q === 'min' ? 'm' : '');
   }
-  function chordVoicing(sp) {
-    // close position around middle C, root at the bottom of the bass
-    const notes = sp.pcs.map((pc) => 57 + ((pc - 57) % 12 + 12) % 12).sort((x, y) => x - y);
-    return { bass: 36 + ((sp.root - 36) % 12 + 12) % 12, chord: notes };
-  }
   function playChord(sp) {
     stopAll();
     const ac = audio(), t = ac.currentTime + 0.03;
-    const v = chordVoicing(sp);
+    const v = H.chordVoicing(sp);
     [v.bass, ...v.chord].forEach((m) => piano(ac, m, t, 0.9, 0.5));
   }
   function highlightChord(u) {
@@ -618,26 +617,10 @@ body.is-pro .pro-tag { display: none; }
         ev.push({ t, len: Math.max(0.1, e - t - 0.04), midi: n.midi, kind: 'ooh', part: p.id });
       });
     });
-    // piano accompaniment pattern for the chord style
-    const beatU = a.timeSig === '6/8' ? 3 : 2;
-    for (const sp of a.spans) {
-      const v = chordVoicing(sp);
-      for (let u = sp.startU; u < sp.endU; u += a.style === 'ballad' ? 1 : beatU) {
-        const t = uToSec(u);
-        const inBar = u % a.barUnits;
-        if (a.style === 'ballad') {
-          // a bass note on the bar, then the chord broken into eighths
-          const step = (u - sp.startU);
-          if (step === 0 || inBar === 0) ev.push({ t, len: uToSec(Math.min(sp.endU, u + a.barUnits)) - t, midi: v.bass, kind: 'piano', vel: 0.55, part: 'piano' });
-          const arp = [v.chord[0], v.chord[1], v.chord[2], v.chord[1] + 12, v.chord[2], v.chord[1]];
-          ev.push({ t, len: (uToSec(u + 2) - t), midi: arp[step % arp.length], kind: 'piano', vel: 0.3, part: 'piano' });
-        } else {
-          const strong = inBar === 0 || (a.barUnits === 8 && inBar === 4);
-          const len = uToSec(Math.min(sp.endU, u + beatU)) - t;
-          if (strong) ev.push({ t, len: len * 1.8, midi: a.style === 'simple' && inBar !== 0 ? v.bass + 7 : v.bass, kind: 'piano', vel: 0.55, part: 'piano' });
-          v.chord.forEach((m) => ev.push({ t, len: len * 0.85, midi: m, kind: 'piano', vel: strong ? 0.3 : 0.22, part: 'piano' }));
-        }
-      }
+    // the piano accompaniment of the chord style (src/harmony.js), following your timing
+    for (const n of H.accompaniment(a)) {
+      const t = uToSec(n.u);
+      ev.push({ t, len: uToSec(n.u + n.lenU) - t, midi: n.midi, kind: 'piano', vel: n.vel, part: 'piano' });
     }
     return ev.sort((x, y) => x.t - y.t);
   }
@@ -887,6 +870,16 @@ body.is-pro .pro-tag { display: none; }
     const base = 'song-with-harmony-' + stamp();
     const ok = await saveFile(window.MusicXML.xmlToMXL(scoreXml()), base + '.mxl', 'application/vnd.recordare.musicxml', base + '.mxl.zip');
     if (ok) $('exportStatus').textContent = window.claude ? 'Saved. Rename it to end in .mxl, then open it in your notation app.' : `Downloaded ${base}.mxl with all ${state.arr.parts.length} parts and the chord names.`;
+  });
+  // MIDI: every part on its own track plus the piano chords, at a steady tempo, for music apps
+  $('midiBtn').addEventListener('click', async () => {
+    if (needPro('Exporting MIDI') || !state.arr) return;
+    const title = state.source.startsWith('Example') ? 'Example tune with harmony' : state.songName ? state.songName + ' with harmony' : 'My song with harmony';
+    const song = H.toMidiSong(state.arr, title);
+    const base = 'song-with-harmony-' + stamp();
+    if (await saveFile(window.MidiFile.write(song), base + '.mid', 'audio/midi')) {
+      $('exportStatus').textContent = `Downloaded ${base}.mid: ${song.tracks.length} tracks (${song.tracks.map((t) => t.name).join(', ')}) at ${song.bpm} BPM.`;
+    }
   });
   $('practiceBtn').addEventListener('click', async () => {
     if (needPro('Choir Practice with your harmonies') || !state.arr) return;

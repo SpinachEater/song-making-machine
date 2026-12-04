@@ -20,6 +20,7 @@ const inline = {
   '/*PLAN*/': () => read('src/plan.js'),
   '/*SONGS*/': () => read('src/songs.js'),
   '/*LEVEL*/': () => read('src/level.js'),
+  '/*MIDI*/': () => read('src/midi.js'),
   '/*EXAMPLE_SCORE*/': () => JSON.stringify(read('test/fixtures/bach-bwv66.6.musicxml')),
   '/*EXAMPLE_PHOTO*/': () => 'data:image/jpeg;base64,' + fs.readFileSync(path.join(__dirname, 'app/assets/example-photo.jpg')).toString('base64'),
 };

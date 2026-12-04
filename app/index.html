@@ -248,7 +248,8 @@ details.fine .tag { margin-left: 6px; }
       <div class="sheet-wrap"><div id="sheet" aria-label="Sheet music of detected notes"></div></div>
       <div class="export-row">
         <button class="btn primary" id="exportBtn" type="button">Export for notation software (.mxl)</button>
-        <span class="status" id="exportStatus">Opens in MuseScore, Finale, Sibelius, Dorico and most other notation apps.</span>
+        <button class="btn" id="midiBtn" type="button">Export for music apps (.mid)</button>
+        <span class="status" id="exportStatus">.mxl opens in notation apps such as MuseScore, Finale and Dorico. .mid opens in music apps such as GarageBand, FL Studio, BandLab and Logic.</span>
       </div>
       <div class="status">Key and tempo are worked out from your humming. Tap a note on the staff to hear it.</div>
     </div>
@@ -306,6 +307,9 @@ details.fine .tag { margin-left: 6px; }
 </script>
 <script>
 /*LEVEL*/
+</script>
+<script>
+/*MIDI*/
 </script>
 <script>
 (function () {
@@ -938,6 +942,43 @@ details.fine .tag { margin-left: 6px; }
     ex.textContent = 'Downloaded ' + base + '.mxl. Open it in your notation app.';
   }
   $('exportBtn').addEventListener('click', exportMxl);
+
+  // ---------- Export (.mid) for music apps: the notes as written on the staff, at the tempo found ----------
+  async function exportMidi() {
+    const ex = $('exportStatus');
+    ex.classList.remove('err');
+    const music = window.Notation.transcribe(state.notes, { timeSig: $('timeSig').value });
+    if (!music.measures.length) { ex.textContent = 'There are no notes to export yet. Record or upload a hum first.'; return; }
+    const notes = window.MidiFile.notesFromBars(music.measures);
+    const bytes = window.MidiFile.write({ title: tuneName(), bpm: music.bpm, timeSig: music.timeSig, key: { acc: music.key.acc }, tracks: [{ name: 'Melody', program: 0, notes }] });
+    const base = 'hummed-tune-' + new Date().toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-');
+    // Inside Claude, files are saved through Claude's download prompt, which takes .zip
+    let dl = null;
+    if (window.claude && typeof window.claude.use === 'function') {
+      try { dl = await window.claude.use('downloads'); } catch (e) { dl = null; }
+    }
+    if (dl) {
+      try {
+        await dl.save({ filename: base + '.zip', data: new Blob([window.MusicXML.zip([{ name: base + '.mid', data: bytes }])]) });
+        ex.textContent = 'Saved as a .zip with the .mid file inside.';
+      } catch (e) {
+        if (e && e.code === 'declined') ex.textContent = 'Export cancelled.';
+        else if (e && e.code === 'rate_limited') ex.textContent = 'A save prompt is already open. Finish that one first.';
+        else { ex.textContent = 'Saving files isn’t available in this view. Open the app in your browser to export.'; ex.classList.add('err'); }
+      }
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/midi' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = base + '.mid';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    ex.textContent = `Downloaded ${base}.mid: ${notes.length} notes at ${music.bpm} BPM. Open it in your music app.`;
+  }
+  $('midiBtn').addEventListener('click', exportMidi);
 
   // ---------- Take it further: hand the tune to another page through My songs (src/songs.js) ----------
   function tuneName() {

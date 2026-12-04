@@ -413,7 +413,52 @@
     return { title, key: arr.key, mode: arr.mode, timeSig: arr.timeSig, bpm: arr.bpm, barUnits: arr.barUnits, parts, chords };
   }
 
-  const api = { arrange, toScore, chooseChords, fit, melodyUnits, STYLES, CHORDS, pretty };
+  // A chord in close position around middle C, and its root at the bottom of the bass
+  function chordVoicing(sp) {
+    const notes = sp.pcs.map((pc) => 57 + ((pc - 57) % 12 + 12) % 12).sort((x, y) => x - y);
+    return { bass: 36 + ((sp.root - 36) % 12 + 12) % 12, chord: notes };
+  }
+
+  // The piano part of the chord style, on the grid: [{ u, lenU, midi, vel }] (lengths may be
+  // fractional, so notes ring on or stop short of the next beat). Pop and Three chords play the
+  // chord on every beat with the bass on the strong beats; Ballad plays a bass note on each bar and
+  // the chord broken into eighths. Shared by playback, the .wav mix and the MIDI file.
+  function accompaniment(arr) {
+    const out = [];
+    const beatU = arr.timeSig === '6/8' ? 3 : 2;
+    for (const sp of arr.spans) {
+      const v = chordVoicing(sp);
+      for (let u = sp.startU; u < sp.endU; u += arr.style === 'ballad' ? 1 : beatU) {
+        const inBar = u % arr.barUnits;
+        if (arr.style === 'ballad') {
+          const step = u - sp.startU;
+          if (step === 0 || inBar === 0) out.push({ u, lenU: Math.min(sp.endU, u + arr.barUnits) - u, midi: v.bass, vel: 0.55 });
+          const arp = [v.chord[0], v.chord[1], v.chord[2], v.chord[1] + 12, v.chord[2], v.chord[1]];
+          out.push({ u, lenU: 2, midi: arp[step % arp.length], vel: 0.3 });
+        } else {
+          const strong = inBar === 0 || (arr.barUnits === 8 && inBar === 4);
+          const len = Math.min(sp.endU, u + beatU) - u;
+          if (strong) out.push({ u, lenU: len * 1.8, midi: arr.style === 'simple' && inBar !== 0 ? v.bass + 7 : v.bass, vel: 0.55 });
+          v.chord.forEach((m) => out.push({ u, lenU: len * 0.85, midi: m, vel: strong ? 0.3 : 0.22 }));
+        }
+      }
+    }
+    return out;
+  }
+
+  // A song for midi.js (MidiFile.write), in written time at a steady tempo: every part on its own
+  // track (the lead on piano, the backing voices as choir "aahs", as in the .mxl), then the piano.
+  function toMidiSong(arr, title) {
+    const tracks = arr.parts.map((p, i) => ({
+      name: p.name,
+      program: i === 0 ? 0 : 52,
+      notes: p.notes.map((n) => ({ u: n.startU, lenU: n.lenU, midi: n.midi, vel: i === 0 ? 0.85 : 0.7 })),
+    }));
+    tracks.push({ name: 'Piano (chords)', program: 0, notes: accompaniment(arr) });
+    return { title, bpm: arr.bpm, timeSig: arr.timeSig, key: { acc: arr.key.acc, minor: arr.mode === 'minor' }, tracks };
+  }
+
+  const api = { arrange, toScore, toMidiSong, accompaniment, chordVoicing, chooseChords, fit, melodyUnits, STYLES, CHORDS, pretty };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Harmony = api;
 })(typeof window !== 'undefined' ? window : globalThis);
