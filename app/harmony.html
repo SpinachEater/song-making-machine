@@ -296,6 +296,9 @@ body.is-pro .pro-tag { display: none; }
 /*PIANO*/
 </script>
 <script>
+/*PLAN*/
+</script>
+<script>
 /*HARMONY*/
 </script>
 <script>
@@ -310,10 +313,7 @@ body.is-pro .pro-tag { display: none; }
   };
 
   // ---------- Plan (Free / Pro preview), shared with the other modules ----------
-  const plan = {
-    isPro() { return store.get('plan') === 'pro' || store.get('smm-full-preview') === '1'; },
-    set(on) { store.set('plan', on ? 'pro' : null); store.set('smm-full-preview', on ? '1' : null); },
-  };
+  const plan = window.ProPlan; // one switch for the whole app (src/plan.js)
   const maxSec = () => (plan.isPro() ? 300 : 10);
   const fmtTime = (sec) => { sec = Math.max(0, Math.round(sec)); return sec < 60 ? sec + ' s' : Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); };
   function refreshPlan() {
@@ -327,13 +327,17 @@ body.is-pro .pro-tag { display: none; }
   $('planBtn').addEventListener('click', () => {
     if (rec) return;
     plan.set(!plan.isPro());
+    afterPlanChange();
+  });
+  function afterPlanChange() {
     refreshPlan();
     if (!plan.isPro() && (state.style !== 'pop' || state.voicing !== 'pop' || Object.keys(state.locked).length)) {
       state.style = 'pop'; state.voicing = 'pop'; state.locked = {};
       showSeg(); rearrange();
       setNote('Back on Free: pop chords and pop harmonies.');
     }
-  });
+  }
+  plan.onChange(() => { if (!rec) afterPlanChange(); });
   function needPro(what) {
     if (plan.isPro()) return false;
     setNote(`${what} is part of Pro. Press “Try Pro” at the top to preview it.`, true);

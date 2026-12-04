@@ -230,6 +230,9 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
 /*PIANO*/
 </script>
 <script>
+/*PLAN*/
+</script>
+<script>
 (function () {
   'use strict';
   const $ = (id) => document.getElementById(id);
@@ -243,9 +246,10 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
   };
 
   // ---------- Full version (placeholder until store purchases exist) ----------
+  // One Pro switch for the whole app (src/plan.js)
   const Entitlement = {
-    isFull() { return store.get('smm-full-preview') === '1'; },
-    setPreview(on) { store.set('smm-full-preview', on ? '1' : null); },
+    isFull() { return window.ProPlan.isPro(); },
+    setPreview(on) { window.ProPlan.set(on); },
   };
   function refreshGate() {
     const full = Entitlement.isFull();
@@ -728,5 +732,6 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
   $('lines').addEventListener('change', () => { if (state.playing) play(state.playing.beatNow()); });
 
   refreshGate();
+  window.ProPlan.onChange(() => { if (!Entitlement.isFull()) stop(); refreshGate(); });
 })();
 </script>

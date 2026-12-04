@@ -1,0 +1,44 @@
+# Runs every test on each pull request and on main, so a change that breaks a module is
+# caught before it is merged. Also checks that the pages in docs/ and dist/ were rebuilt.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install test tools
+        run: |
+          npm install --no-save --no-package-lock playwright@1.63.0
+          npx playwright install --with-deps chromium
+          pip install music21==10.5.2
+      - name: Pages are rebuilt from the latest code
+        run: |
+          node build.js
+          if ! git diff --quiet -- docs dist; then
+            git diff --stat -- docs dist
+            echo "::error::docs/ or dist/ is out of date. Run node build.js and commit the result."
+            exit 1
+          fi
+      - name: Run all tests
+        run: node test/all.js

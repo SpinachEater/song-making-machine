@@ -302,10 +302,16 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
 
 <script src="https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@2.2.1/build/opensheetmusicdisplay.min.js"></script>
 <script>
+/*ENGINE*/
+</script>
+<script>
 /*SCORE*/
 </script>
 <script>
 /*PIANO*/
+</script>
+<script>
+/*PLAN*/
 </script>
 <script>
 /*PRACTICE*/
@@ -322,10 +328,7 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
   };
 
   // ---------- Pro (one switch for the whole app until store purchases exist) ----------
-  const Plan = {
-    isPro() { return store.get('plan') === 'pro' || store.get('smm-full-preview') === '1'; },
-    set(on) { store.set('plan', on ? 'pro' : null); store.set('smm-full-preview', on ? '1' : null); },
-  };
+  const Plan = window.ProPlan; // one switch for the whole app (src/plan.js)
   function refreshPlan() {
     const pro = Plan.isPro();
     $('app').classList.toggle('locked', !pro);
@@ -1075,6 +1078,7 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
 
   // ---------- Start up ----------
   refreshPlan();
+  Plan.onChange((pro) => { if (!pro) $('trainerOn').checked = false; refreshPlan(); if (state.summary) renderSummary(); });
   (async () => {
     // Music sent from Photo to Sheet Music, or the score from last time
     const from = new URLSearchParams(location.search).get('from');

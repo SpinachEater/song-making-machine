@@ -242,6 +242,9 @@ details ul { padding-left: 1.2em; margin: 8px 0 0; }
 /*PIANO*/
 </script>
 <script>
+/*PLAN*/
+</script>
+<script>
 (function () {
   'use strict';
   const E = window.HumEngine;
@@ -251,8 +254,7 @@ details ul { padding-left: 1.2em; margin: 8px 0 0; }
     free: { name: 'Free', maxSec: 10, text: 'Records up to 10 seconds.' },
     pro: { name: 'Pro', maxSec: 300, text: 'Records whole songs up to 5 minutes.' },
   };
-  let plan = 'free';
-  try { if (localStorage.getItem('plan') === 'pro') plan = 'pro'; } catch (e) {}
+  let plan = window.ProPlan.isPro() ? 'pro' : 'free';
   const maxSec = () => PLANS[plan].maxSec;
   const fmtTime = (sec) => { sec = Math.max(0, Math.round(sec)); return sec < 60 ? sec + ' s' : Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); };
   function showPlan() {
@@ -276,9 +278,10 @@ details ul { padding-left: 1.2em; margin: 8px 0 0; }
   $('planBtn').addEventListener('click', () => {
     if (rec) return;
     plan = plan === 'pro' ? 'free' : 'pro';
-    try { localStorage.setItem('plan', plan); } catch (e) {}
+    window.ProPlan.set(plan === 'pro');
     showPlan();
   });
+  window.ProPlan.onChange((pro) => { if (!rec) { plan = pro ? 'pro' : 'free'; showPlan(); } });
 
   const state = { busy: false, cleanup: 'medium', samples: null, frames: [], notes: [], tuning: 0, source: '', playing: [], playhead: null, active: -1 };
 
