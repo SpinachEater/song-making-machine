@@ -35,12 +35,47 @@
     ].filter(Boolean).join('\n');
   }
 
-  // music: the object returned by Notation.transcribe
+  // Very high passages are written under an 8va line, as engravers do, instead of climbing four
+  // or more ledger lines above the treble staff (whistle notes reach seven). The notes keep their
+  // true pitches: MusicXML's octave-shift tells readers to draw them an octave lower (OSMD and
+  // music21 read it that way). Treble staves only. Returns, per note or rest of all the bars in
+  // order, whether it is in a passage.
+  const stepOf = (key) => { const [l, o] = key.split('/'); return 7 * +o + 'cdefgab'.indexOf(l[0].toLowerCase()); };
+  const OTTAVA_FROM = 7 * 6 + 4; // G6, on the 4th ledger line: a passage starts around such a note
+  const OTTAVA_KEEP = 7 * 6;     // C6 and up stay in it (drawn from C5 up, inside the staff)
+  function ottavaPassages(measures, clef, opts) {
+    const evs = [].concat(...measures);
+    const on = evs.map(() => false);
+    if ((clef && clef !== 'treble') || (opts && opts.ottava === false)) return on;
+    const high = (e, lim) => e.rest || stepOf(e.key) >= lim;
+    for (let i = 0; i < evs.length; i++) {
+      if (on[i] || !high(evs[i], OTTAVA_FROM) || evs[i].rest) continue;
+      let a = i, b = i;
+      while (a > 0 && high(evs[a - 1], OTTAVA_KEEP)) a--;
+      while (b < evs.length - 1 && high(evs[b + 1], OTTAVA_KEEP)) b++;
+      while (evs[a].rest) a++; // a passage starts and ends on a note
+      while (evs[b].rest) b--;
+      for (let k = a; k <= b; k++) on[k] = true;
+    }
+    return on;
+  }
+  const OTTAVA_START = '      <direction placement="above"><direction-type><octave-shift type="down" size="8" number="1"/></direction-type></direction>';
+  const OTTAVA_STOP = '      <direction><direction-type><octave-shift type="stop" size="8" number="1"/></direction-type></direction>';
+  // Writes one note or rest (the g-th of its part), with the 8va line starting or ending around it
+  function noteWithOttava(out, on, g, el, barUnits, wholeBarRest) {
+    if (on[g] && !on[g - 1]) out.push(OTTAVA_START);
+    out.push(noteXml(el, barUnits, wholeBarRest));
+    if (on[g] && !on[g + 1]) out.push(OTTAVA_STOP);
+  }
+
+  // music: the object returned by Notation.transcribe. opts.ottava = false leaves out the 8va lines.
   function toMusicXML(music, opts) {
     opts = opts || {};
     const title = opts.title || 'My hummed tune';
     const [beats, beatType] = music.timeSig.split('/');
     const clef = music.clef === 'bass' ? '<sign>F</sign><line>4</line>' : '<sign>G</sign><line>2</line>';
+    const on = ottavaPassages(music.measures, music.clef, opts);
+    let g = 0; // index of the note or rest across all bars
     const measures = music.measures.map((m, i) => {
       const parts = [`    <measure number="${i + 1}">`];
       if (i === 0) {
@@ -57,7 +92,7 @@
         );
       }
       const wholeBarRest = m.length === 1 && m[0].rest && m[0].units === music.barUnits;
-      m.forEach((el) => parts.push(noteXml(el, music.barUnits, wholeBarRest)));
+      m.forEach((el) => noteWithOttava(parts, on, g++, el, music.barUnits, wholeBarRest));
       if (i === music.measures.length - 1) parts.push('      <barline location="right"><bar-style>light-heavy</bar-style></barline>');
       parts.push('    </measure>');
       return parts.join('\n');
@@ -95,6 +130,7 @@
   }
   // score: { title, key, timeSig, bpm, barUnits, parts: [{ name, clef, measures }], chords: [{ bar, at, step, alter, kind }] }
   // Measures come from Notation.layout. Chord symbols are written above the first part.
+  // opts.ottava = false leaves out the 8va lines.
   function toScoreXML(score, opts) {
     opts = opts || {};
     const [beats, beatType] = score.timeSig.split('/');
@@ -102,8 +138,12 @@
     const restBar = [{ rest: true, units: score.barUnits, duration: 'w' }];
     const partsXml = score.parts.map((part, pi) => {
       const out = [`  <part id="P${pi + 1}">`];
+      const bars = [];
+      for (let i = 0; i < nBars; i++) bars.push(part.measures[i] || restBar);
+      const on = ottavaPassages(bars, part.clef, opts);
+      let g = 0; // index of the note or rest across all bars of this part
       for (let i = 0; i < nBars; i++) {
-        const m = part.measures[i] || restBar;
+        const m = bars[i];
         out.push(`    <measure number="${i + 1}">`);
         if (i === 0) {
           out.push(
@@ -124,7 +164,7 @@
         let pos = 0;
         for (const el of m) {
           chords.forEach((c, k) => { if (!placed.has(k) && c.at <= pos) { out.push(harmonyXml(c)); placed.add(k); } });
-          out.push(noteXml(el, score.barUnits, wholeBarRest));
+          noteWithOttava(out, on, g++, el, score.barUnits, wholeBarRest);
           pos += el.units;
         }
         // a chord that changes in the middle of a held note: step back to its place, write it, step forward again

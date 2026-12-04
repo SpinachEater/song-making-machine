@@ -13,9 +13,10 @@ function check(name, ok, detail) {
 const fx = (f) => path.join(__dirname, 'fixtures', f);
 
 // Replaces the microphone with a singer that follows the page: it sings the note of your part
-// that is due now, off by `cents`, `lateMs` late, and `octave` octaves away.
+// that is due now, off by `cents`, `lateMs` late, and `octave` octaves away; with `legato`, it
+// goes straight from note to note without a break.
 function fakeSinger() {
-  window.__singer = { cents: 0, lateMs: 0, octave: 0, on: true };
+  window.__singer = { cents: 0, lateMs: 0, octave: 0, on: true, legato: false, gain: 0.3 };
   navigator.mediaDevices.getUserMedia = async () => {
     const ctx = new AudioContext();
     const osc = ctx.createOscillator(); osc.type = 'sawtooth';
@@ -31,11 +32,12 @@ function fakeSinger() {
       const line = pr.state.lines.find((l) => l.id === pr.state.mine);
       const at = pr.positionAt(ac.currentTime - pr.latency() + 0.03 - window.__singer.lateMs / 1000);
       let n = null;
-      if (at) for (const x of line.notes) if (x.start <= at.sec && at.sec < x.start + x.dur - 0.05 * at.pass.k) { n = x; break; }
+      const cut = window.__singer.legato ? 0 : 0.05 * at.pass.k;
+      if (at) for (const x of line.notes) if (x.start <= at.sec && at.sec < x.start + x.dur - cut) { n = x; break; }
       if (!n || !window.__singer.on) { g.gain.setTargetAtTime(0, ctx.currentTime, 0.005); return; }
       const m = n.midi + window.__singer.cents / 100 + 12 * window.__singer.octave;
       osc.frequency.setTargetAtTime(440 * Math.pow(2, (m - 69) / 12), ctx.currentTime, 0.004);
-      g.gain.setTargetAtTime(0.3, ctx.currentTime, 0.005);
+      g.gain.setTargetAtTime(window.__singer.gain, ctx.currentTime, 0.005);
     }, 4);
     return dest.stream;
   };
@@ -108,6 +110,21 @@ function fakeSinger() {
 
   const late = await singOnce({ cents: 0, lateMs: 220 });
   check('singing 220 ms late scores lower on time', late.onTime < good.onTime - 30, `${good.onTime}% -> ${late.onTime}%`);
+
+  // A long phrase with no break is heard to its end (a noise floor that crept up into the voice
+  // used to cut a held phrase off after about 2 seconds)
+  const legato = await singOnce({ cents: 0, lateMs: 0, legato: true });
+  check('a phrase sung without a break is heard to its end', legato.sung >= 90 && legato.inTune >= 85, JSON.stringify({ o: legato.overall, p: legato.inTune, s: legato.sung }));
+  await page.evaluate(() => { window.__singer.legato = false; });
+
+  // Singing so loud that it clips: the tip shows while you sing
+  await page.evaluate(() => Object.assign(window.__singer, { gain: 3 }));
+  await page.click('#singBtn');
+  await page.waitForFunction(() => document.getElementById('singStatus').classList.contains('warn'), null, { timeout: 8000 }).catch(() => {});
+  const loudTip = await page.evaluate(() => ({ text: document.getElementById('singStatus').textContent, warn: document.getElementById('singStatus').classList.contains('warn') }));
+  await page.click('#stopBtn');
+  await page.evaluate(() => Object.assign(window.__singer, { gain: 0.3 }));
+  check('singing so loud that it clips shows a tip while you sing', loudTip.warn && /Too loud/.test(loudTip.text), loudTip.text);
 
   // 3. Pro preview shows bar by bar details
   await page.evaluate(() => { localStorage.setItem('smm-plan', 'pro'); });
