@@ -62,6 +62,9 @@ header p { margin: 8px 0 0; color: var(--muted); max-width: 60ch; }
 .status.err { color: var(--rec); }
 .meter { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
 .meter i { display: block; height: 100%; width: 0; background: var(--ok); transition: width 60ms linear; }
+.meter i[data-zone="quiet"] { background: var(--warn); }
+.meter i[data-zone="loud"] { background: var(--rec); }
+.status.warn { color: var(--warn); }
 .alt { display: flex; gap: 10px; flex-wrap: wrap; }
 .plan { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-top: 14px; border-top: 1px solid var(--line); }
 .plan-badge { font: 700 0.72rem var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--line); color: var(--muted); }
@@ -1910,6 +1913,105 @@ body.is-pro .pro-tag { display: none; }
 
 </script>
 <script>
+// Microphone level and plain-words tips, shared by Hum to Piano, Auto Harmony and Choir Practice:
+// a voice that is too quiet, too loud (clipping) or buried in background noise gives poor notes.
+// Works in the browser and in Node (for tests). No dependencies.
+//   const m = MicLevel.meter(sampleRate); m.feed(samples) with each new block of sound
+//   m.read() -> {db, fill (0..1 for a meter, -60..0 dB), zone: 'wait'|'good'|'quiet'|'loud', tip: text|null}
+//   MicLevel.check(samples, sampleRate) -> {kind: 'quiet'|'loud'|'noisy', tip} or null, for a whole take
+(function (root) {
+  'use strict';
+  const QUIET_DB = -42; // a voice below this (RMS, dB below full scale) is hard to pick out
+  const CLIP = 0.98;    // samples this close to full scale have been cut off (distortion)
+  const SNR_DB = 15;    // a voice less than this far above the room's own noise is buried in it
+  const NOISE_DB = -50; // ...when the room itself is louder than this (else the voice is just quiet)
+  const BLOCK = 0.05;   // judged in 50 ms blocks
+  const TIPS = {
+    quiet: 'Hard to hear you: sing closer to the microphone or a little louder.',
+    loud: 'Too loud: the sound is distorting. Move back a little or sing a little softer.',
+    noisy: 'Lots of background noise: a quieter spot gives cleaner notes.',
+  };
+  const AFTER = {
+    quiet: 'Your recording was very quiet, so some notes may be missing. Next time, sing closer to the microphone.',
+    loud: 'Your recording was so loud that it distorted, which can throw notes off. Next time, move back a little.',
+    noisy: 'Your recording had a lot of background noise, so some notes may be off. A quieter spot helps.',
+  };
+  const dbOf = (ms) => 10 * Math.log10(ms + 1e-12);
+
+  // What is wrong, if anything, given the voice level, the room's noise and the clipped blocks
+  function judge(voice, floor, clips) {
+    if (clips >= 2) return 'loud';
+    if (voice < QUIET_DB) return 'quiet';
+    if (voice - floor < SNR_DB) return floor > NOISE_DB ? 'noisy' : 'quiet';
+    return null;
+  }
+
+  function meter(sr) {
+    const step = Math.max(1, Math.round(sr * BLOCK));
+    let acc = 0, n = 0, peak = 0, t = 0, prevDb = null, floor = Infinity, shown = -60;
+    const blocks = []; // [t, dB, clipped] of the last 3 s
+    let out = { db: -120, fill: 0, zone: 'wait', tip: null };
+    function close() {
+      t += BLOCK;
+      const db = dbOf(acc / n);
+      // the room's noise: the quietest 100 ms so far (a pause, or before you start)
+      if (prevDb !== null) floor = Math.min(floor, (db + prevDb) / 2);
+      prevDb = db;
+      blocks.push([t, db, peak >= CLIP]);
+      while (blocks.length && blocks[0][0] <= t - 3) blocks.shift();
+      let voice = -120, clips = 0;
+      for (const b of blocks) { if (b[1] > voice) voice = b[1]; if (b[2] && b[0] > t - 2) clips++; }
+      // the meter jumps up at once and falls back gently
+      shown = Math.max(db, shown - 1.5);
+      const kind = clips >= 2 ? 'loud' : t < 3 ? null : judge(voice, floor, clips);
+      out = {
+        db, fill: Math.max(0, Math.min(1, (shown + 60) / 60)),
+        zone: kind === 'loud' ? 'loud' : kind ? 'quiet' : t < 3 ? 'wait' : 'good',
+        tip: kind ? TIPS[kind] : null,
+      };
+      acc = 0; n = 0; peak = 0;
+    }
+    return {
+      feed(x) {
+        for (let i = 0; i < x.length; i++) {
+          const v = x[i];
+          acc += v * v; n++;
+          const a = v < 0 ? -v : v;
+          if (a > peak) peak = a;
+          if (n >= step) close();
+        }
+      },
+      read() { return out; },
+    };
+  }
+
+  // A whole take: the voice is its loud blocks (95th percentile), the room its quietest 100 ms
+  function check(x, sr) {
+    const step = Math.max(1, Math.round(sr * BLOCK));
+    const dbs = [];
+    let clips = 0;
+    for (let s = 0; s + step <= x.length; s += step) {
+      let e = 0, pk = 0;
+      for (let i = s; i < s + step; i++) { const v = x[i]; e += v * v; const a = v < 0 ? -v : v; if (a > pk) pk = a; }
+      dbs.push(dbOf(e / step));
+      if (pk >= CLIP) clips++;
+    }
+    if (dbs.length < 10) return null; // under half a second: nothing to judge
+    let floor = Infinity;
+    for (let i = 1; i < dbs.length; i++) floor = Math.min(floor, (dbs[i] + dbs[i - 1]) / 2);
+    const voice = dbs.slice().sort((a, b) => a - b)[Math.floor(dbs.length * 0.95)];
+    // clipped in at least 3 blocks, and in at least 1% of them: more than a stray click
+    const kind = judge(voice, floor, clips >= 3 && clips >= dbs.length * 0.01 ? 2 : 0);
+    return kind ? { kind, tip: AFTER[kind] } : null;
+  }
+
+  const api = { meter, check, TIPS, AFTER };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.MicLevel = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
 // Auto Harmony: chooses chords for a sung melody and writes harmony parts for it.
 //
 // 1. The melody (detected notes) is written out with notation.js, which gives the key,
@@ -2960,7 +3062,18 @@ body.is-pro .pro-tag { display: none; }
 
   // ---------- Recording (same as Hum to Piano) ----------
   const statusEl = $('status');
-  function setStatus(msg, err) { statusEl.textContent = msg; statusEl.classList.toggle('err', !!err); }
+  function setStatus(msg, err) { statusEl.textContent = msg; statusEl.classList.toggle('err', !!err); statusEl.classList.remove('warn'); }
+  // While recording: the level meter, and a tip in place of the prompt when the voice is too
+  // quiet, too loud or buried in noise (src/level.js)
+  function showLevel(lv, prompt) {
+    const st = lv.meter.read();
+    $('meter').style.width = Math.round(st.fill * 100) + '%';
+    $('meter').dataset.zone = st.zone;
+    if (st.tip === lv.tip) return;
+    lv.tip = st.tip;
+    setStatus(st.tip || prompt);
+    statusEl.classList.toggle('warn', !!st.tip);
+  }
   async function toMono16k(audioBuffer) {
     const len = Math.ceil(Math.min(audioBuffer.duration, maxSec()) * SR);
     const off = new OfflineAudioContext(1, Math.max(1, len), SR);
@@ -2982,7 +3095,9 @@ body.is-pro .pro-tag { display: none; }
       const decoded = await audio().decodeAudioData(await file.arrayBuffer());
       const cut = decoded.duration > maxSec() + 0.5;
       await run(await toMono16k(decoded), file.name + (cut ? ` (first ${fmtTime(maxSec())})` : ''));
-      setStatus(doneMsg() + (!cut ? '' : plan.isPro() ? ' Pro uses the first 5 minutes.' : ` Free uses the first ${fmtTime(maxSec())}. Pro takes whole songs up to 5 minutes.`), !state.arr);
+      const chk = MicLevel.check(decoded.getChannelData(0), decoded.sampleRate);
+      setStatus(doneMsg() + (chk ? ' ' + chk.tip : '') + (!cut ? '' : plan.isPro() ? ' Pro uses the first 5 minutes.' : ` Free uses the first ${fmtTime(maxSec())}. Pro takes whole songs up to 5 minutes.`), !state.arr);
+      if (chk && state.arr) statusEl.classList.add('warn');
     } catch (err) {
       console.error(err);
       setStatus("That file couldn't be read as audio. Try an .m4a, .mp3 or .wav voice memo.", true);
@@ -3000,18 +3115,20 @@ body.is-pro .pro-tag { display: none; }
     const proc = ac.createScriptProcessor(4096, 1, 1);
     const chunks = [];
     const sink = ac.createGain(); sink.gain.value = 0;
+    const prompt = 'Sing your melody. Tap Stop when you are done.';
+    const lv = { meter: MicLevel.meter(ac.sampleRate), tip: null };
     proc.onaudioprocess = (ev) => {
       const d = ev.inputBuffer.getChannelData(0);
       chunks.push(new Float32Array(d));
-      let en = 0; for (let i = 0; i < d.length; i++) en += d[i] * d[i];
-      $('meter').style.width = Math.min(100, Math.sqrt(en / d.length) * 400) + '%';
+      lv.meter.feed(d);
+      showLevel(lv, prompt);
     };
     srcNode.connect(proc); proc.connect(sink); sink.connect(ac.destination);
     const t0 = performance.now();
     rec = { stream, srcNode, proc, sink, chunks, rate: ac.sampleRate, timer: 0 };
     $('recBtn').classList.add('live'); $('recBtn').setAttribute('aria-label', 'Stop recording'); $('recLabel').textContent = 'Stop';
     const limit = maxSec();
-    setStatus('Sing your melody. Tap Stop when you are done.');
+    setStatus(prompt);
     const tick = () => {
       if (!rec) return;
       const el = (performance.now() - t0) / 1000;
@@ -3030,13 +3147,15 @@ body.is-pro .pro-tag { display: none; }
     r.stream.getTracks().forEach((t) => t.stop());
     $('recBtn').classList.remove('live'); $('recBtn').setAttribute('aria-label', 'Start recording'); $('recLabel').textContent = 'Record';
     $('recTitle').textContent = 'Tap to sing again';
-    $('meter').style.width = '0'; $('ring').style.strokeDashoffset = '320.4';
+    $('meter').style.width = '0'; delete $('meter').dataset.zone; $('ring').style.strokeDashoffset = '320.4';
     const total = r.chunks.reduce((s, c) => s + c.length, 0);
     const buf = audio().createBuffer(1, Math.max(1, total), r.rate);
     const ch = buf.getChannelData(0);
     let o = 0; for (const c of r.chunks) { ch.set(c, o); o += c.length; }
+    const chk = MicLevel.check(ch, r.rate); // too quiet, too loud or noisy: say so with the result
     await run(await toMono16k(buf), 'Your recording, ' + fmtTime(total / r.rate));
-    setStatus(doneMsg() + (r.hitLimit && !plan.isPro() ? ' Free records 10 seconds. Try Pro to harmonize whole songs up to 5 minutes.' : ''), !state.arr);
+    setStatus(doneMsg() + (chk ? ' ' + chk.tip : '') + (r.hitLimit && !plan.isPro() ? ' Free records 10 seconds. Try Pro to harmonize whole songs up to 5 minutes.' : ''), !state.arr);
+    if (chk && state.arr) statusEl.classList.add('warn');
   }
   $('recBtn').addEventListener('click', () => { if (state.busy) return; rec ? stopRec() : startRec(); });
 

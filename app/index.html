@@ -62,6 +62,9 @@ header p { margin: 8px 0 0; color: var(--muted); max-width: 60ch; }
 .status.err { color: var(--rec); }
 .meter { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
 .meter i { display: block; height: 100%; width: 0; background: var(--ok); transition: width 60ms linear; }
+.meter i[data-zone="quiet"] { background: var(--warn); }
+.meter i[data-zone="loud"] { background: var(--rec); }
+.status.warn { color: var(--warn); }
 .alt { display: flex; gap: 10px; flex-wrap: wrap; }
 .plan { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-top: 14px; border-top: 1px solid var(--line); }
 .plan-badge { font: 700 0.72rem var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--line); color: var(--muted); }
@@ -302,6 +305,9 @@ details.fine .tag { margin-left: 6px; }
 /*SONGS*/
 </script>
 <script>
+/*LEVEL*/
+</script>
+<script>
 (function () {
   'use strict';
   const E = window.HumEngine;
@@ -344,7 +350,18 @@ details.fine .tag { margin-left: 6px; }
   // samples: 16 kHz copy for finding pitch; hq: a better copy (up to 32 kHz) for listening and retuning
   const state = { busy: false, tune: null, samples: null, hq: null, frames: [], notes: [], key: null, corr: null, tuned: null, version: 0, voice: null, tuning: 0, source: '', playing: [], playhead: null, active: -1 };
 
-  function setStatus(msg, err) { statusEl.textContent = msg; statusEl.classList.toggle('err', !!err); }
+  function setStatus(msg, err) { statusEl.textContent = msg; statusEl.classList.toggle('err', !!err); statusEl.classList.remove('warn'); }
+  // While recording: the level meter, and a tip in place of the prompt when the voice is too
+  // quiet, too loud or buried in noise (src/level.js)
+  function showLevel(lv, prompt) {
+    const st = lv.meter.read();
+    $('meter').style.width = Math.round(st.fill * 100) + '%';
+    $('meter').dataset.zone = st.zone;
+    if (st.tip === lv.tip) return;
+    lv.tip = st.tip;
+    setStatus(st.tip || prompt);
+    statusEl.classList.toggle('warn', !!st.tip);
+  }
 
   // ---------- Analysis ----------
   async function run(samples, source, hq) {
@@ -998,7 +1015,9 @@ details.fine .tag { margin-left: 6px; }
       const limit = !cut ? '' : plan === 'free'
         ? ` The Free plan uses the first ${fmtTime(maxSec())}. Pro takes whole songs up to 5 minutes.`
         : ` Pro uses the first 5 minutes of a recording.`;
-      setStatus((state.notes.length ? `Found ${state.notes.length} notes in ${file.name}.` : 'No clear notes found in that file.') + limit);
+      const chk = MicLevel.check(decoded.getChannelData(0), decoded.sampleRate);
+      setStatus((state.notes.length ? `Found ${state.notes.length} notes in ${file.name}.` : 'No clear notes found in that file.') + (chk ? ' ' + chk.tip : '') + limit);
+      statusEl.classList.toggle('warn', !!chk);
     } catch (err) {
       console.error(err);
       setStatus("That file couldn't be read as audio. Try an .m4a, .mp3 or .wav voice memo.", true);
@@ -1021,11 +1040,13 @@ details.fine .tag { margin-left: 6px; }
     const proc = ac.createScriptProcessor(4096, 1, 1);
     const chunks = [];
     const sink = ac.createGain(); sink.gain.value = 0;
+    const prompt = plan === 'pro' ? 'Sing or hum your song. Tap Stop when you are done.' : 'Hum now. Tap Stop when you are done.';
+    const lv = { meter: MicLevel.meter(ac.sampleRate), tip: null };
     proc.onaudioprocess = (ev) => {
       const d = ev.inputBuffer.getChannelData(0);
       chunks.push(new Float32Array(d));
-      let e = 0; for (let i = 0; i < d.length; i++) e += d[i] * d[i];
-      $('meter').style.width = Math.min(100, Math.sqrt(e / d.length) * 400) + '%';
+      lv.meter.feed(d);
+      showLevel(lv, prompt);
     };
     srcNode.connect(proc); proc.connect(sink); sink.connect(ac.destination);
     const t0 = performance.now();
@@ -1035,7 +1056,7 @@ details.fine .tag { margin-left: 6px; }
     $('recLabel').textContent = 'Stop';
     $('recTitle').textContent = 'Listening…';
     const limit = maxSec();
-    setStatus(plan === 'pro' ? 'Sing or hum your song. Tap Stop when you are done.' : 'Hum now. Tap Stop when you are done.');
+    setStatus(prompt);
     const ring = $('ring');
     const tick = () => {
       if (!rec) return;
@@ -1057,17 +1078,19 @@ details.fine .tag { margin-left: 6px; }
     $('recBtn').setAttribute('aria-label', 'Start recording');
     $('recLabel').textContent = 'Record';
     $('recTitle').textContent = 'Tap to hum again';
-    $('meter').style.width = '0';
+    $('meter').style.width = '0'; delete $('meter').dataset.zone;
     $('ring').style.strokeDashoffset = '320.4';
     const total = r.chunks.reduce((a, c) => a + c.length, 0);
     const ac = audio();
     const buf = ac.createBuffer(1, Math.max(1, total), r.rate);
     const ch = buf.getChannelData(0);
     let o = 0; for (const c of r.chunks) { ch.set(c, o); o += c.length; }
+    const chk = MicLevel.check(ch, r.rate); // too quiet, too loud or noisy: say so with the result
     const p = await prepare(buf);
     await run(p.samples, 'Your recording, ' + fmtTime(total / r.rate), p.hq);
     const upsell = r.hitLimit && plan === 'free' ? ' Free records 10 seconds. Try Pro to record whole songs up to 5 minutes.' : '';
-    setStatus((state.notes.length ? `Found ${state.notes.length} notes. Press “Play on piano” to hear them, or “Play tuned voice” to hear yourself in tune.` : 'No clear notes found. Try humming louder or closer to the microphone.') + upsell, !state.notes.length);
+    setStatus((state.notes.length ? `Found ${state.notes.length} notes. Press “Play on piano” to hear them, or “Play tuned voice” to hear yourself in tune.${chk ? ' ' + chk.tip : ''}` : `No clear notes found. ${chk ? chk.tip : 'Try humming louder or closer to the microphone.'}`) + upsell, !state.notes.length);
+    if (chk && state.notes.length) statusEl.classList.add('warn');
   }
   $('recBtn').addEventListener('click', () => { if (state.busy) return; rec ? stopRec() : startRec(); });
 

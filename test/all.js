@@ -16,6 +16,7 @@ const suites = [
   ['.mxl export checked with music21', 'python3', ['test/check_mxl.py', 'tmp-mxl']],
   ['Reading MusicXML', 'node', ['test/score.test.js']],
   ['Choir Practice scoring', 'node', ['test/practice.test.js']],
+  ['Microphone level tips', 'node', ['test/level.test.js']],
   ['Chords and harmony', 'node', ['test/harmony.test.js', 'tmp-harmony']],
   ['Sheet music reader server', 'python3', ['test/omr_server.test.py']],
   ['Hum to Piano page', 'node', ['test/hum-page.test.js']],
