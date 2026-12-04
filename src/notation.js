@@ -16,7 +16,7 @@
   const SHARP_ORDER = ['f', 'c', 'g', 'd', 'a', 'e', 'b'];
   const FLAT_ORDER = ['b', 'e', 'a', 'd', 'g', 'c', 'f'];
 
-  // Note length in eighths → VexFlow duration pieces (tied when more than one)
+  // Note length in eighths → duration pieces such as "q" or "8d" (tied when more than one)
   const PIECES = { 1: ['8'], 2: ['q'], 3: ['qd'], 4: ['h'], 5: ['h', '8'], 6: ['hd'], 7: ['hd', '8'], 8: ['w'] };
 
   function median(a) {

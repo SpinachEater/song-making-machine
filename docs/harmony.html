@@ -289,7 +289,7 @@ body.is-pro .pro-tag { display: none; }
   </details>
 </main>
 
-<script src="https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@2.2.1/build/opensheetmusicdisplay.min.js"></script>
+<script src="vendor/opensheetmusicdisplay-2.2.1/opensheetmusicdisplay.min.js"></script>
 <script>
 // Hum-to-notes engine: pitch detection (YIN) and note segmentation.
 // Works in the browser and in Node (for tests). No dependencies.
@@ -734,7 +734,7 @@ body.is-pro .pro-tag { display: none; }
   const SHARP_ORDER = ['f', 'c', 'g', 'd', 'a', 'e', 'b'];
   const FLAT_ORDER = ['b', 'e', 'a', 'd', 'g', 'c', 'f'];
 
-  // Note length in eighths → VexFlow duration pieces (tied when more than one)
+  // Note length in eighths → duration pieces such as "q" or "8d" (tied when more than one)
   const PIECES = { 1: ['8'], 2: ['q'], 3: ['qd'], 4: ['h'], 5: ['h', '8'], 6: ['hd'], 7: ['hd', '8'], 8: ['w'] };
 
   function median(a) {
