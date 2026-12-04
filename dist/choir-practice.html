@@ -1,0 +1,1752 @@
+<title>Choir Practice</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@500;700&display=swap">
+<style>
+/* Layout: one working column. 1) open the music, 2) pick your part and how loud the others are,
+   3) sing along with live pitch feedback, 4) see how you did. */
+:root {
+  --bg: #f3f4f7;
+  --surface: #ffffff;
+  --ink: #1a1f2e;
+  --muted: #5d6478;
+  --line: #dde0e8;
+  --accent: #2f55d4;
+  --accent-soft: rgba(47, 85, 212, 0.18);
+  --accent-ink: #ffffff;
+  --err: #d23a3a;
+  --good: #1f8a5b;
+  --close: #c98a00;
+  --off: #d23a3a;
+  --gold: #a86b00;
+  --gold-bg: #fdf3e1;
+  --paper: #fffdf8;
+  --paper-ink: #1a1f2e;
+  --lane: #f8f9fb;
+  --f-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --f-body: "Instrument Sans", "Segoe UI", system-ui, sans-serif;
+  --f-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #11141c; --surface: #191d28; --ink: #e8eaf1; --muted: #9aa1b5; --line: #2a3040;
+    --accent: #7d9bff; --accent-soft: rgba(125, 155, 255, 0.22); --accent-ink: #0d1020; --err: #ff6b6b;
+    --good: #4cc690; --close: #f0b54a; --off: #ff6b6b; --lane: #141822;
+    --gold: #f0b54a; --gold-bg: #2b2414; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #11141c; --surface: #191d28; --ink: #e8eaf1; --muted: #9aa1b5; --line: #2a3040;
+  --accent: #7d9bff; --accent-soft: rgba(125, 155, 255, 0.22); --accent-ink: #0d1020; --err: #ff6b6b;
+  --good: #4cc690; --close: #f0b54a; --off: #ff6b6b; --lane: #141822;
+  --gold: #f0b54a; --gold-bg: #2b2414; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 16px; line-height: 1.5; margin: 0;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 24px 48px;
+}
+main { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+nav.modules { display: flex; gap: 6px; flex-wrap: wrap; font-size: 0.9rem; }
+nav.modules a { color: var(--muted); text-decoration: none; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); }
+nav.modules a[aria-current="page"] { color: var(--ink); background: var(--surface); font-weight: 600; }
+nav.modules a:hover { border-color: var(--accent); }
+header h1 { font-family: var(--f-display); font-weight: 800; font-size: clamp(2rem, 6vw, 2.8rem); line-height: 1.05; margin: 10px 0 0; letter-spacing: -0.02em; }
+header p { margin: 8px 0 0; color: var(--muted); max-width: 64ch; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 20px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.panel h2 { font-family: var(--f-display); font-weight: 600; font-size: 1.3rem; margin: 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.panel h2 .num { font: 700 0.85rem var(--f-mono); width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--accent); color: var(--accent-ink); flex: none; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.btn { appearance: none; position: relative; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: 500 0.95rem var(--f-body); padding: 9px 14px; border-radius: 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; text-decoration: none; }
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+.btn.small { padding: 5px 10px; font-size: 0.85rem; border-radius: 8px; }
+.btn:disabled { opacity: 0.5; cursor: default; }
+.btn svg { width: 18px; height: 18px; flex: none; }
+.btn:focus-visible, label.btn:focus-within, summary:focus-visible, .bar-cell:focus-visible, .seg button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+label.btn input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.status { color: var(--muted); font-size: 0.95rem; }
+.status.err { color: var(--err); }
+.status.ok { color: var(--good); }
+.empty { color: var(--muted); border: 1.5px dashed var(--line); border-radius: 12px; padding: 24px 16px; text-align: center; }
+[hidden] { display: none !important; }
+.facts { display: flex; gap: 8px 18px; flex-wrap: wrap; font: 500 0.85rem var(--f-mono); color: var(--muted); }
+.facts b { color: var(--ink); font-weight: 700; }
+.badge { display: inline-flex; align-items: center; gap: 5px; font: 600 0.72rem var(--f-body); letter-spacing: 0.02em; text-transform: uppercase; color: var(--gold); background: var(--gold-bg); border-radius: 999px; padding: 3px 9px; }
+.badge svg { width: 12px; height: 12px; }
+.hint { color: var(--muted); font-size: 0.85rem; }
+
+/* Parts and mix */
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; flex-wrap: wrap; }
+.seg button { appearance: none; border: none; border-left: 1px solid var(--line); background: var(--surface); color: var(--ink); font: 500 0.88rem var(--f-body); padding: 7px 12px; cursor: pointer; }
+.seg button:first-child { border-left: none; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.mix { display: flex; flex-direction: column; gap: 6px; }
+.mix-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+.mix-row.mine { border-color: var(--accent); background: var(--accent-soft); }
+.mix-row label.pick { display: flex; align-items: center; gap: 8px; cursor: pointer; min-width: 0; }
+.mix-row label.pick input { width: 18px; height: 18px; accent-color: var(--accent); margin: 0; flex: none; }
+.mix-row .nm { font-weight: 600; }
+.mix-row .rg { font: 500 0.78rem var(--f-mono); color: var(--muted); white-space: nowrap; }
+.mix-row .you { font: 600 0.7rem var(--f-body); text-transform: uppercase; letter-spacing: 0.05em; color: var(--accent); }
+.mix-row input[type=range] { width: 120px; accent-color: var(--accent); }
+.mix-row .solo[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+@media (max-width: 520px) {
+  .mix-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .mix-row input[type=range] { grid-column: 1 / -1; width: 100%; order: 3; }
+}
+
+/* Practise */
+.lane-wrap { position: relative; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--lane); }
+canvas#lane { display: block; width: 100%; height: 260px; }
+.count { position: absolute; inset: 0; display: grid; place-items: center; font: 800 4rem var(--f-display); color: var(--accent); pointer-events: none; }
+.readout { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.readout div { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; min-width: 0; }
+.readout small { display: block; color: var(--muted); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; }
+.readout b { font: 700 1.25rem var(--f-mono); }
+.readout .how { font-size: 0.95rem; font-weight: 600; }
+.how.good { color: var(--good); } .how.close { color: var(--close); } .how.off { color: var(--off); }
+.needle { position: relative; height: 6px; border-radius: 3px; margin-top: 6px; background: linear-gradient(90deg, var(--off), var(--close) 30%, var(--good) 42%, var(--good) 58%, var(--close) 70%, var(--off)); opacity: 0.85; }
+.needle i { position: absolute; top: -4px; width: 4px; height: 14px; border-radius: 2px; background: var(--ink); left: 50%; transform: translateX(-2px); transition: left 80ms linear; }
+.controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.pos { font: 500 0.85rem var(--f-mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px 20px; }
+.setting { display: flex; flex-direction: column; gap: 4px; font-size: 0.92rem; }
+.setting .lbl { font-weight: 600; }
+.setting input[type=range] { accent-color: var(--accent); width: 100%; }
+.setting output { font: 600 0.85rem var(--f-mono); }
+.setting select, .setting input[type=number] { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; }
+.setting input[type=number] { width: 5em; }
+.toggle { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.toggle input { width: 18px; height: 18px; accent-color: var(--accent); margin: 0; }
+.pro-only { position: relative; }
+.locked .pro-only .lock { display: inline-flex; }
+.lock { display: none; }
+.passes { display: flex; gap: 6px; flex-wrap: wrap; font: 500 0.8rem var(--f-mono); }
+.passes span { border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; }
+details.sheet { color: var(--ink); }
+details.sheet summary { cursor: pointer; font-weight: 600; }
+.score-paper { background: var(--paper); border-radius: 8px; border: 1px solid var(--line); overflow: auto; max-height: 60vh; padding: 8px 0; margin-top: 10px; }
+#score { color: var(--paper-ink); }
+
+/* Results */
+.big { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.big b { font: 800 3.2rem var(--f-display); line-height: 1; }
+.big span { font-size: 1.1rem; font-weight: 600; }
+.meters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.meters > div { border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+.meters small { color: var(--muted); font-size: 0.8rem; display: block; }
+.meters b { font: 700 1.3rem var(--f-mono); }
+.meters .bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 6px; }
+.meters .bar i { display: block; height: 100%; background: var(--accent); }
+.bars { display: flex; flex-wrap: wrap; gap: 4px; }
+.bar-cell { appearance: none; border: none; width: 34px; height: 34px; border-radius: 6px; font: 600 0.72rem var(--f-mono); color: #fff; cursor: pointer; }
+.bar-cell.good { background: var(--good); } .bar-cell.close { background: var(--close); color: #1a1f2e; } .bar-cell.off { background: var(--off); }
+.tips { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 6px; }
+.pro-box { border: 1px dashed var(--gold); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 8px; background: var(--gold-bg); }
+.pro-box p { margin: 0; }
+.history { display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; }
+.history div { display: flex; gap: 12px; }
+.history .d { color: var(--muted); min-width: 9em; }
+h3 { font-family: var(--f-display); font-weight: 600; font-size: 1.05rem; margin: 6px 0 0; }
+details.help { color: var(--muted); font-size: 0.95rem; }
+details.help summary { cursor: pointer; color: var(--ink); font-weight: 500; }
+details.help ul { padding-left: 1.2em; margin: 8px 0 0; }
+dialog { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--ink); max-width: min(440px, calc(100vw - 32px)); padding: 24px; }
+dialog::backdrop { background: rgba(10, 12, 20, 0.45); }
+dialog h3 { font-size: 1.4rem; margin: 8px 0 6px; }
+dialog p { color: var(--muted); margin: 0 0 12px; }
+.plan-line { font-size: 0.85rem; color: var(--muted); }
+.plan-line button { appearance: none; background: none; border: none; color: var(--accent); font: inherit; cursor: pointer; padding: 0; text-decoration: underline; }
+@media (max-width: 520px) {
+  .readout, .meters { grid-template-columns: 1fr 1fr; }
+  .readout div:last-child, .meters div:last-child { grid-column: 1 / -1; }
+}
+</style>
+
+<main id="app">
+  <header>
+    <nav class="modules" aria-label="Modules">
+      <a href="index.html">Hum to Piano</a>
+      <a href="photo.html">Photo to Sheet Music</a>
+      <a href="practice.html" aria-current="page">Choir Practice</a>
+    </nav>
+    <h1>Choir Practice</h1>
+    <p>Pick your part, and the app plays it with the rest of the choir while you sing along. It shows how in tune and on time you are as you sing, and tells you which bars to work on afterwards.</p>
+  </header>
+
+  <section class="panel" aria-labelledby="musicTitle">
+    <h2 id="musicTitle"><span class="num">1</span>Your music</h2>
+    <div class="row">
+      <label class="btn primary">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/></svg>
+        Open MusicXML or .mxl
+        <input type="file" id="fileIn" accept=".mxl,.musicxml,.xml,application/vnd.recordare.musicxml,application/vnd.recordare.musicxml+xml,text/xml,application/xml">
+      </label>
+      <button class="btn" id="exampleBtn" type="button">Try an example (Bach chorale, 4 parts)</button>
+      <a class="btn" href="photo.html">Read a photo or PDF</a>
+    </div>
+    <div class="status" id="musicStatus">Export your piece as MusicXML from MuseScore, Finale, Sibelius or Dorico, or read it from a photo in Photo to Sheet Music. Many choir parts are also free as MusicXML on <a href="https://musescore.com" target="_blank" rel="noopener">MuseScore</a> and <a href="https://www.cpdl.org" target="_blank" rel="noopener">CPDL</a>.</div>
+    <div class="facts" id="facts" hidden></div>
+  </section>
+
+  <section class="panel" aria-labelledby="partTitle" id="partPanel" hidden>
+    <h2 id="partTitle"><span class="num">2</span>Your part and the choir</h2>
+    <div class="hint">Pick the part you sing. The sliders set how loud each part plays.</div>
+    <div class="row">
+      <span class="setting" style="flex-direction:row;align-items:center;gap:10px"><span class="lbl">Hear</span>
+        <span class="seg" role="group" aria-label="How to hear the choir" id="modes">
+          <button type="button" data-mode="learn" aria-pressed="true">My part loud</button>
+          <button type="button" data-mode="blend" aria-pressed="false">Blend with the choir</button>
+          <button type="button" data-mode="alone" aria-pressed="false">Others only (test me)</button>
+        </span>
+      </span>
+    </div>
+    <div class="mix" id="mix"></div>
+  </section>
+
+  <section class="panel" aria-labelledby="singTitle" id="singPanel" hidden>
+    <h2 id="singTitle"><span class="num">3</span>Sing along</h2>
+    <div class="lane-wrap">
+      <canvas id="lane" aria-label="Your part as bars moving right to left, with a line showing the pitch you sing"></canvas>
+      <div class="count" id="count" hidden aria-live="assertive"></div>
+    </div>
+    <div class="readout" aria-live="off">
+      <div><small>Sing</small><b id="rTarget">–</b></div>
+      <div><small>You</small><b id="rYou">–</b></div>
+      <div><small>Tuning</small><span class="how" id="rHow">–</span><div class="needle" aria-hidden="true"><i id="rNeedle"></i></div></div>
+    </div>
+    <div class="controls">
+      <button class="btn primary" id="singBtn" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+        Start singing
+      </button>
+      <button class="btn" id="listenBtn" type="button">Just listen</button>
+      <button class="btn" id="stopBtn" type="button" disabled>Stop</button>
+      <span class="pos" id="pos"></span>
+    </div>
+    <div class="status" id="singStatus">Wear headphones if you can, so the microphone hears only you.</div>
+    <div class="passes" id="passes" hidden></div>
+
+    <div class="settings">
+      <div class="setting">
+        <span class="lbl"><label for="speed">Speed</label> <output id="speedOut" for="speed">100%</output></span>
+        <input type="range" id="speed" min="40" max="150" step="5" value="100">
+        <span class="hint" id="bpmOut"></span>
+      </div>
+      <div class="setting">
+        <span class="lbl"><label class="toggle"><input type="checkbox" id="loopOn"> Repeat a section</label></span>
+        <span class="row" style="gap:6px">bars <input type="number" id="loopFrom" min="1" value="1" aria-label="First bar"> to <input type="number" id="loopTo" min="1" value="4" aria-label="Last bar"></span>
+      </div>
+      <div class="setting pro-only">
+        <span class="lbl"><label class="toggle"><input type="checkbox" id="trainerOn"> Speed trainer</label> <span class="badge lock">Pro</span></span>
+        <span class="hint">When repeating, start at 70% speed and go 5% faster each time round, up to the speed above.</span>
+      </div>
+      <div class="setting">
+        <span class="lbl">Clicks</span>
+        <label class="toggle"><input type="checkbox" id="countIn" checked> Count in one bar</label>
+        <label class="toggle"><input type="checkbox" id="metro"> Metronome while singing</label>
+      </div>
+      <div class="setting">
+        <span class="lbl"><label for="phones">Listening on</label></span>
+        <select id="phones">
+          <option value="wired">Wired headphones or speakers</option>
+          <option value="bt">Bluetooth headphones</option>
+        </select>
+        <span class="hint">Bluetooth sound arrives late; this setting allows for it when timing you.</span>
+      </div>
+      <div class="setting">
+        <span class="lbl"><label for="offset">Timing fine-tune</label> <output id="offsetOut" for="offset">0 ms</output></span>
+        <input type="range" id="offset" min="-150" max="300" step="10" value="0">
+        <span class="hint">If you are marked late when you feel on time, move this to the right.</span>
+      </div>
+    </div>
+
+    <details class="sheet" id="sheetBox">
+      <summary>Sheet music</summary>
+      <div class="score-paper"><div id="score" aria-label="Sheet music"></div></div>
+    </details>
+  </section>
+
+  <section class="panel" aria-labelledby="resTitle" id="resPanel" hidden>
+    <h2 id="resTitle"><span class="num">4</span>How you did</h2>
+    <div id="resBody"></div>
+  </section>
+
+  <details class="help">
+    <summary>How the score works</summary>
+    <ul>
+      <li><b>In tune</b>: how close each note is to the written pitch. Within a quarter of a semitone (25 cents) is full marks; more than three quarters off counts as wrong. Singing a whole octave lower or higher is fine, so men can sing a soprano line.</li>
+      <li><b>On time</b>: how close you start each note to the beat. Within 80 milliseconds is full marks; 300 milliseconds or more early or late counts as off.</li>
+      <li><b>Notes sung</b>: how many notes the microphone heard you sing.</li>
+      <li>Repeated notes on the same pitch are only timed when there is a small break (a consonant or a breath) between them.</li>
+      <li>The microphone works best in a quiet room with headphones. With speakers it may also hear the piano.</li>
+    </ul>
+  </details>
+  <div class="plan-line" id="planLine"></div>
+
+  <dialog id="proDialog" aria-labelledby="proTitle">
+    <span class="badge"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.9 6.6 7.1.6-5.4 4.7 1.6 7L12 17.3 5.8 20.9l1.6-7L2 9.2l7.1-.6z"/></svg>Pro</span>
+    <h3 id="proTitle">Practise smarter with Pro</h3>
+    <p>See a mark for every bar and jump straight to the hard ones, get tips on going flat or coming in late, use the speed trainer, and keep a history of your scores for each song. Pro will be $12 a year and also records whole songs in Hum to Piano.</p>
+    <p>Purchases open when the app reaches the app stores. Until then you can turn on a free preview.</p>
+    <form method="dialog" class="row">
+      <button class="btn primary" value="preview">Turn on the preview</button>
+      <button class="btn" value="cancel">Not now</button>
+    </form>
+  </dialog>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@2.2.1/build/opensheetmusicdisplay.min.js"></script>
+<script>
+// Reads a MusicXML score (plain .musicxml/.xml text, or a compressed .mxl file)
+// and turns it into timed notes that the piano can play.
+//
+//   Score.parse(xmlText) -> { title, parts, staves, notes, measures, measureBeats, timeSig, bpm, duration }
+//     notes: [{ midi, start, dur, beat, beats, part, staff, voice, measure, lyric? }]
+//     measureBeats: start of every bar in quarter notes; timeSig: first time signature { beats, beatType }
+//     start/dur are in seconds, beat/beats in quarter notes.
+//   await Score.readFile(bytes) -> MusicXML text (unzips .mxl when needed)
+//   Score.merge([xml, xml, ...]) -> one MusicXML score from consecutive pages
+(function (root) {
+  'use strict';
+
+  const STEP = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+  const DEFAULT_BPM = 90;
+
+  function kids(el, name) {
+    const out = [];
+    for (let c = el.firstElementChild; c; c = c.nextElementSibling) if (c.localName === name) out.push(c);
+    return out;
+  }
+  function kid(el, name) {
+    for (let c = el.firstElementChild; c; c = c.nextElementSibling) if (c.localName === name) return c;
+    return null;
+  }
+  function text(el, name, dflt) {
+    const k = el && kid(el, name);
+    return k ? k.textContent.trim() : dflt;
+  }
+  function num(el, name, dflt) {
+    const v = parseFloat(text(el, name, ''));
+    return Number.isFinite(v) ? v : dflt;
+  }
+
+  function getParser() {
+    if (typeof DOMParser !== 'undefined') return new DOMParser();
+    throw new Error('MusicXML reading needs a browser (DOMParser).');
+  }
+
+  function parse(xml) {
+    const doc = getParser().parseFromString(xml, 'application/xml');
+    const rootEl = doc.documentElement;
+    if (!rootEl || rootEl.localName === 'parsererror' || doc.getElementsByTagName('parsererror').length) {
+      throw new Error('This file is not valid MusicXML.');
+    }
+    if (rootEl.localName === 'score-timewise') throw new Error('Timewise MusicXML is not supported yet. Save it as partwise MusicXML.');
+    if (rootEl.localName !== 'score-partwise') throw new Error('This file is not a MusicXML score.');
+
+    const title = text(kid(rootEl, 'work') || rootEl, 'work-title', '') || text(rootEl, 'movement-title', '') ||
+      (() => {
+        const cr = rootEl.getElementsByTagName('credit-words');
+        return cr.length ? cr[0].textContent.trim() : '';
+      })();
+
+    const partList = kid(rootEl, 'part-list');
+    const names = {};
+    if (partList) kids(partList, 'score-part').forEach((sp) => { names[sp.getAttribute('id')] = text(sp, 'part-name', ''); });
+
+    const tempos = []; // { beat, bpm }
+    const notes = [];
+    const parts = [];
+    let measureCount = 0;
+    const measureBeats = [];
+    let timeSig = null;
+
+    kids(rootEl, 'part').forEach((partEl, pi) => {
+      const id = partEl.getAttribute('id') || 'P' + (pi + 1);
+      let divisions = 1;
+      let staves = 1;
+      let measureStart = 0; // in quarter notes
+      let beatsInBar = null;
+      const open = {}; // tie bookkeeping: "staff|voice|midi" -> note
+      const measures = kids(partEl, 'measure');
+      measureCount = Math.max(measureCount, measures.length);
+
+      measures.forEach((mEl, mi) => {
+        if (measureBeats[mi] == null) measureBeats[mi] = measureStart;
+        let pos = 0; // in quarter notes from measure start
+        let maxPos = 0;
+        let lastStart = 0;
+        for (let el = mEl.firstElementChild; el; el = el.nextElementSibling) {
+          const tag = el.localName;
+          if (tag === 'attributes') {
+            divisions = num(el, 'divisions', divisions) || divisions;
+            staves = Math.max(staves, num(el, 'staves', staves));
+            const time = kid(el, 'time');
+            if (time) {
+              const b = num(time, 'beats', NaN), bt = num(time, 'beat-type', NaN);
+              if (b && bt) beatsInBar = (b * 4) / bt;
+              if (b && bt && !timeSig) timeSig = { beats: b, beatType: bt };
+            }
+          } else if (tag === 'backup') {
+            pos -= num(el, 'duration', 0) / divisions;
+            if (pos < 0) pos = 0;
+          } else if (tag === 'forward') {
+            pos += num(el, 'duration', 0) / divisions;
+            maxPos = Math.max(maxPos, pos);
+          } else if (tag === 'direction' || tag === 'sound') {
+            const snd = tag === 'sound' ? el : kid(el, 'sound');
+            const t = snd && parseFloat(snd.getAttribute('tempo'));
+            if (pi === 0 && t > 0) tempos.push({ beat: measureStart + pos, bpm: t });
+            if (pi === 0 && !(t > 0) && tag === 'direction') {
+              // metronome mark without a <sound tempo>
+              const met = el.getElementsByTagName('metronome')[0];
+              const pm = met && parseFloat(text(met, 'per-minute', ''));
+              const unit = met && text(met, 'beat-unit', 'quarter');
+              const mult = { half: 2, quarter: 1, eighth: 0.5, whole: 4 }[unit] || 1;
+              const dotted = met && kid(met, 'beat-unit-dot') ? 1.5 : 1;
+              if (pm > 0) tempos.push({ beat: measureStart + pos, bpm: pm * mult * dotted });
+            }
+          } else if (tag === 'note') {
+            if (kid(el, 'grace') || kid(el, 'cue')) continue;
+            const isChord = !!kid(el, 'chord');
+            const dur = num(el, 'duration', 0) / divisions;
+            const start = isChord ? lastStart : pos;
+            if (!isChord) { lastStart = pos; pos += dur; maxPos = Math.max(maxPos, pos); }
+            const pitch = kid(el, 'pitch');
+            if (!pitch || kid(el, 'rest')) continue;
+            const step = text(pitch, 'step', 'C').toUpperCase();
+            const midi = 12 * (num(pitch, 'octave', 4) + 1) + (STEP[step] || 0) + Math.round(num(pitch, 'alter', 0));
+            const staff = num(el, 'staff', 1);
+            const voice = text(el, 'voice', '1');
+            const ties = kids(el, 'tie').map((t) => t.getAttribute('type'));
+            const key = staff + '|' + voice + '|' + midi;
+            const keyAny = staff + '|*|' + midi;
+            const prev = open[key] || open[keyAny];
+            const beat = measureStart + start;
+            if (ties.includes('stop') && prev && Math.abs(prev.beat + prev.beats - beat) < 1e-6) {
+              prev.beats += dur;
+              if (!ties.includes('start')) { delete open[key]; delete open[keyAny]; }
+              continue;
+            }
+            const n = { midi, beat, beats: dur, part: pi, staff, voice, measure: mi + 1 };
+            const lyr = kid(el, 'lyric');
+            if (lyr) {
+              const words = kids(lyr, 'text').map((t) => t.textContent).join('').trim();
+              const syl = text(lyr, 'syllabic', 'single');
+              if (words) n.lyric = words + (syl === 'begin' || syl === 'middle' ? '-' : '');
+            }
+            notes.push(n);
+            if (ties.includes('start')) { open[key] = n; open[keyAny] = n; }
+          }
+        }
+        // A bar lasts as long as its notes and rests; an empty bar uses the time signature.
+        measureStart += maxPos > 0 ? maxPos : (beatsInBar || 0);
+      });
+      parts.push({ id, name: names[id] || '', staves });
+    });
+
+    // Tempo map (quarter notes -> seconds)
+    tempos.sort((a, b) => a.beat - b.beat);
+    // Before the first tempo mark, play at that first marked tempo (or a default when there is none)
+    const map = [{ beat: 0, bpm: tempos.length ? tempos[0].bpm : DEFAULT_BPM, sec: 0 }];
+    tempos.forEach((t) => {
+      const last = map[map.length - 1];
+      if (t.beat <= last.beat + 1e-9) { last.bpm = t.bpm; return; }
+      map.push({ beat: t.beat, bpm: t.bpm, sec: last.sec + ((t.beat - last.beat) * 60) / last.bpm });
+    });
+    const toSec = (beat) => {
+      let seg = map[0];
+      for (const s of map) if (s.beat <= beat + 1e-9) seg = s; else break;
+      return seg.sec + ((beat - seg.beat) * 60) / seg.bpm;
+    };
+    notes.forEach((n) => { n.start = toSec(n.beat); n.dur = toSec(n.beat + n.beats) - n.start; });
+    notes.sort((a, b) => a.start - b.start || a.midi - b.midi);
+
+    // One entry per playable line (a part's staff), so singers can pick their own line
+    const staves = [];
+    parts.forEach((p, pi) => {
+      for (let s = 1; s <= p.staves; s++) {
+        const count = notes.filter((n) => n.part === pi && n.staff === s).length;
+        if (count) staves.push({ part: pi, staff: s, name: p.name, count });
+      }
+    });
+    const end = notes.reduce((m, n) => Math.max(m, n.start + n.dur), 0);
+    return {
+      title, parts, staves, notes, measures: measureCount,
+      measureBeats: measureBeats.map((b) => b || 0), timeSig: timeSig || { beats: 4, beatType: 4 },
+      tempoMap: map, bpm: Math.round(map[0].bpm), tempoGiven: tempos.length > 0, duration: end,
+    };
+  }
+
+  // ---------- .mxl (zip) reading ----------
+  async function inflateRaw(bytes) {
+    if (typeof DecompressionStream === 'undefined') throw new Error('This browser cannot open .mxl files. Try Chrome, Safari or Firefox.');
+    const ds = new DecompressionStream('deflate-raw');
+    const stream = new Blob([bytes]).stream().pipeThrough(ds);
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+
+  async function unzip(bytes) {
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let eocd = -1;
+    for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) {
+      if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd < 0) throw new Error('This .mxl file looks damaged.');
+    const count = dv.getUint16(eocd + 10, true);
+    let p = dv.getUint32(eocd + 16, true);
+    const files = {};
+    const dec = new TextDecoder();
+    for (let i = 0; i < count; i++) {
+      if (dv.getUint32(p, true) !== 0x02014b50) break;
+      const method = dv.getUint16(p + 10, true);
+      const csize = dv.getUint32(p + 20, true);
+      const nlen = dv.getUint16(p + 28, true), xlen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true);
+      const local = dv.getUint32(p + 42, true);
+      const name = dec.decode(bytes.subarray(p + 46, p + 46 + nlen));
+      const lnl = dv.getUint16(local + 26, true), lxl = dv.getUint16(local + 28, true);
+      const data = bytes.subarray(local + 30 + lnl + lxl, local + 30 + lnl + lxl + csize);
+      files[name] = { method, data };
+      p += 46 + nlen + xlen + clen;
+    }
+    return files;
+  }
+
+  async function readFile(bytes) {
+    bytes = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    if (!(bytes[0] === 0x50 && bytes[1] === 0x4b)) {
+      let s = new TextDecoder('utf-8').decode(bytes);
+      if (s.charCodeAt(0) === 0xfeff) s = s.slice(1);
+      return s;
+    }
+    const files = await unzip(bytes);
+    const get = async (name) => {
+      const f = files[name];
+      if (!f) return null;
+      const raw = f.method === 0 ? f.data : await inflateRaw(f.data);
+      return new TextDecoder().decode(raw);
+    };
+    let path = null;
+    const container = await get('META-INF/container.xml');
+    if (container) {
+      const m = container.match(/full-path="([^"]+)"/);
+      if (m) path = m[1];
+    }
+    if (!path) path = Object.keys(files).find((n) => !n.startsWith('META-INF') && /\.(musicxml|xml)$/i.test(n));
+    const xml = path && (await get(path));
+    if (!xml) throw new Error('No score was found inside this .mxl file.');
+    return xml;
+  }
+
+  // Joins several MusicXML scores read from consecutive pages into one score:
+  // the bars of each part are added after the bars of the same part in the first score.
+  function merge(xmls) {
+    const P = getParser();
+    const docs = xmls.map((x) => P.parseFromString(x, 'application/xml'));
+    const first = docs[0];
+    const parts = kids(first.documentElement, 'part');
+    const counts = parts.map((p) => kids(p, 'measure').length);
+    docs.slice(1).forEach((d) => {
+      kids(d.documentElement, 'part').forEach((part, i) => {
+        if (i >= parts.length) return; // an extra staff on a later page: keep the first page's parts
+        kids(part, 'measure').forEach((m) => {
+          const copy = first.importNode(m, true);
+          copy.setAttribute('number', String(++counts[i]));
+          parts[i].appendChild(copy);
+        });
+      });
+    });
+    let out = new XMLSerializer().serializeToString(first);
+    if (!out.startsWith('<?xml')) out = '<?xml version="1.0" encoding="UTF-8"?>\n' + out;
+    return out;
+  }
+
+  const api = { parse, readFile, unzip, merge };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.Score = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+// A small piano synthesizer built with the Web Audio API (additive partials with
+// slightly stretched overtones, a fast decay and a hammer thump). Shared by the modules.
+(function (root) {
+  'use strict';
+  let master = null;
+  function out(ac) {
+    if (!master || master.context !== ac) {
+      const comp = ac.createDynamicsCompressor();
+      comp.threshold.value = -14; comp.ratio.value = 4;
+      master = ac.createGain(); master.gain.value = 0.8;
+      master.connect(comp); comp.connect(ac.destination);
+    }
+    return master;
+  }
+  // Schedules one piano note; returns the audio nodes so the caller can stop them early.
+  function note(ac, midi, when, len, vel) {
+    vel = vel == null ? 1 : vel;
+    const f0 = 440 * Math.pow(2, (midi - 69) / 12);
+    const dest = out(ac);
+    const voice = ac.createGain();
+    voice.gain.value = vel;
+    voice.connect(dest);
+    const B = 0.00035; // string stiffness → slightly stretched partials
+    const bright = Math.max(0.35, Math.min(1, 1.4 - (midi - 48) / 48));
+    const sustainEnd = when + Math.max(len, 0.12);
+    const release = 0.18;
+    const nodes = [];
+    for (let k = 1; k <= 10; k++) {
+      const fk = f0 * k * Math.sqrt(1 + B * k * k);
+      if (fk > 9000) break;
+      const amp = (0.32 / Math.pow(k, 1.15)) * (k === 1 ? 1 : bright) * (k % 7 === 0 ? 0.3 : 1);
+      const decay = (2.8 - midi / 50) / (1 + 0.45 * (k - 1));
+      const o = ac.createOscillator(); o.type = 'sine'; o.frequency.value = fk;
+      const gn = ac.createGain();
+      gn.gain.setValueAtTime(0, when);
+      gn.gain.linearRampToValueAtTime(amp, when + 0.004);
+      gn.gain.setTargetAtTime(amp * 0.25, when + 0.004, Math.max(0.08, decay * 0.35));
+      gn.gain.setTargetAtTime(0, sustainEnd, release / 3);
+      o.connect(gn); gn.connect(voice);
+      o.start(when); o.stop(sustainEnd + release * 2);
+      nodes.push(o);
+    }
+    // hammer thump
+    const nb = ac.createBuffer(1, Math.round(ac.sampleRate * 0.03), ac.sampleRate);
+    const d = nb.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3);
+    const ns = ac.createBufferSource(); ns.buffer = nb;
+    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = Math.min(4000, f0 * 3); bp.Q.value = 1.2;
+    const ng = ac.createGain(); ng.gain.value = 0.08;
+    ns.connect(bp); bp.connect(ng); ng.connect(voice); ns.start(when);
+    nodes.push(ns);
+    return nodes;
+  }
+
+  const api = { note };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.Piano = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+// Choir practice: the parts a singer can pick, live pitch detection, and scoring.
+// Works in the browser and in Node (for tests). No dependencies.
+//
+//   Practice.buildLines(score) -> [{ id, name, guess, notes, low, high, avg }]
+//     One singable line per voice part. A staff holding two voices (soprano and alto on one
+//     staff, say) is split into two lines, and so is a voice written as chords.
+//   Practice.detector(sampleRate) -> detect(buffer) -> { midi|null, rms, conf }   live pitch
+//   Practice.scoreNote(note, frames, opts) -> one note's result (in tune, on time, sung)
+//   Practice.summarize(notes, results, opts) -> overall score, bars, hardest bars, tendencies
+(function (root) {
+  'use strict';
+
+  const NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+  const noteName = (m) => NAMES[((Math.round(m) % 12) + 12) % 12] + (Math.floor(Math.round(m) / 12) - 1);
+  const median = (a) => {
+    if (!a.length) return NaN;
+    const s = a.slice().sort((x, y) => x - y), m = s.length >> 1;
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+  };
+  const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : NaN);
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+
+  // ---------- Lines (parts) ----------
+  const VOICE_WORDS = [
+    [/sop|^s\.?$|treble|desc/i, 'Soprano'], [/alt|^a\.?$|contr/i, 'Alto'],
+    [/ten|^t\.?$/i, 'Tenor'], [/bass|bar|^b\.?$/i, 'Bass'],
+  ];
+  function voiceFromName(name) {
+    for (const [re, v] of VOICE_WORDS) if (re.test(name || '')) return v;
+    return '';
+  }
+
+  // Turns a group of notes (maybe with chords or overlaps) into one note at a time.
+  // pick: 'top' | 'bottom'. Other notes of a chord are kept as alts (also accepted when singing).
+  function monophonic(notes, pick) {
+    const byOnset = new Map();
+    notes.forEach((n) => {
+      const k = Math.round(n.beat * 1e4);
+      if (!byOnset.has(k)) byOnset.set(k, []);
+      byOnset.get(k).push(n);
+    });
+    const out = [];
+    [...byOnset.keys()].sort((a, b) => a - b).forEach((k) => {
+      const g = byOnset.get(k).sort((a, b) => a.midi - b.midi);
+      const n = pick === 'bottom' ? g[0] : g[g.length - 1];
+      out.push({
+        midi: n.midi, alts: g.length > 1 ? g.map((x) => x.midi).filter((m) => m !== n.midi) : [],
+        beat: n.beat, beats: n.beats, start: n.start, dur: n.dur, measure: n.measure, lyric: n.lyric || '',
+      });
+    });
+    // A note ends where the next one starts
+    for (let i = 0; i + 1 < out.length; i++) {
+      const a = out[i], b = out[i + 1];
+      if (a.start + a.dur > b.start) { a.dur = b.start - a.start; a.beats = b.beat - a.beat; }
+    }
+    return out;
+  }
+
+  function chordShare(notes) {
+    const onsets = new Map();
+    notes.forEach((n) => { const k = Math.round(n.beat * 1e4); onsets.set(k, (onsets.get(k) || 0) + 1); });
+    let chords = 0;
+    onsets.forEach((c) => { if (c > 1) chords++; });
+    return onsets.size ? chords / onsets.size : 0;
+  }
+
+  function buildLines(score) {
+    const groups = new Map();
+    score.notes.forEach((n) => {
+      const k = n.part + '|' + n.staff + '|' + n.voice;
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(n);
+    });
+    // Voices that hold only a handful of notes (a stray second voice) join their staff's main voice
+    const byStaff = new Map();
+    groups.forEach((notes, k) => {
+      const [p, s] = k.split('|');
+      const sk = p + '|' + s;
+      if (!byStaff.has(sk)) byStaff.set(sk, []);
+      byStaff.get(sk).push({ k, notes });
+    });
+    const raw = [];
+    byStaff.forEach((voices, sk) => {
+      voices.sort((a, b) => b.notes.length - a.notes.length);
+      const main = voices[0];
+      const kept = [main];
+      voices.slice(1).forEach((v) => {
+        if (v.notes.length < Math.max(4, main.notes.length * 0.15)) main.notes = main.notes.concat(v.notes);
+        else kept.push(v);
+      });
+      kept.forEach((v) => {
+        const [p, s, voice] = v.k.split('|');
+        const part = score.parts[+p] || {};
+        const base = { part: +p, staff: +s, voice, partName: part.name || '', staves: part.staves || 1, voices: kept.length };
+        if (chordShare(v.notes) > 0.25) {
+          raw.push(Object.assign({}, base, { split: 'upper', notes: monophonic(v.notes, 'top') }));
+          raw.push(Object.assign({}, base, { split: 'lower', notes: monophonic(v.notes, 'bottom') }));
+        } else {
+          raw.push(Object.assign({}, base, { split: '', notes: monophonic(v.notes, 'top') }));
+        }
+      });
+    });
+    raw.forEach((l) => {
+      const m = l.notes.map((n) => n.midi);
+      l.low = Math.min(...m); l.high = Math.max(...m); l.avg = mean(m);
+    });
+    // Highest line first, like a choir score (soprano at the top)
+    raw.sort((a, b) => b.avg - a.avg);
+
+    // Names: the part's own name when it says which voice it is; otherwise a guess from the range
+    const SATB = ['Soprano', 'Alto', 'Tenor', 'Bass'];
+    raw.forEach((l, i) => {
+      const own = voiceFromName(l.partName);
+      const many = raw.filter((x) => x.partName === l.partName).length > 1;
+      let guess = own;
+      if (!guess || many) {
+        if (raw.length === 4) guess = SATB[i];
+        else if (raw.length === 2) guess = i === 0 ? 'Upper' : 'Lower';
+        else guess = l.avg >= 67 ? 'Soprano' : l.avg >= 62 ? 'Alto' : l.avg >= 55 ? 'Tenor' : 'Bass';
+      }
+      l.guess = guess;
+      // A part that is just one line keeps its own name (unless it is a generic name like "Piano")
+      const generic = !l.partName || /piano|voice|organ|keyboard|choir|chorus|satb|^staff|^part/i.test(l.partName);
+      const siblings = raw.filter((x) => x.partName === l.partName);
+      if (!many && !generic) l.name = l.partName;
+      else if (!generic && !own && siblings.length === 2) l.name = `${l.partName} ${siblings[0] === l ? 'upper' : 'lower'}`;
+      else l.name = guess;
+      l.id = `${l.part}|${l.staff}|${l.voice}|${l.split}`;
+    });
+    // Keep names unique
+    const seen = {};
+    raw.forEach((l) => { seen[l.name] = (seen[l.name] || 0) + 1; });
+    const count = {};
+    raw.forEach((l) => { if (seen[l.name] > 1) { count[l.name] = (count[l.name] || 0) + 1; l.name = `${l.name} ${count[l.name]}`; } });
+    return raw.map((l) => ({ id: l.id, name: l.name, guess: l.guess, notes: l.notes, low: l.low, high: l.high, avg: l.avg, part: l.part, staff: l.staff }));
+  }
+
+  // ---------- Live pitch detection (YIN on the latest bit of microphone sound) ----------
+  function detector(sr, opts) {
+    opts = opts || {};
+    const minF = opts.minF || 70, maxF = opts.maxF || 1100;
+    const f = sr >= 32000 ? 2 : 1; // search at half rate when the rate is high: 4x less work
+    const sr2 = sr / f;
+    const win = Math.round(sr2 * 0.025);
+    const minTau = Math.max(2, Math.floor(sr2 / maxF)), maxTau = Math.ceil(sr2 / minF);
+    const need = (win + maxTau + 2) * f;
+    const d = new Float32Array(maxTau + 2);
+    const half = new Float32Array(win + maxTau + 2);
+    const fullWin = win * f;
+    function diffAt(buf, off, w, tau) {
+      let s = 0;
+      for (let i = 0; i < w; i++) { const x = buf[off + i] - buf[off + i + tau]; s += x * x; }
+      return s;
+    }
+    return {
+      need,
+      detect(buf) {
+        const off = buf.length - need;
+        if (off < 0) return { midi: null, rms: 0, conf: 0 };
+        let e = 0;
+        for (let i = 0; i < fullWin; i++) { const x = buf[off + i]; e += x * x; }
+        const rms = Math.sqrt(e / fullWin);
+        if (rms < 1e-4) return { midi: null, rms, conf: 0 };
+        let src = buf, o = off;
+        if (f === 2) {
+          for (let i = 0; i < half.length; i++) {
+            const j = off + 2 * i;
+            half[i] = 0.25 * (buf[j - 1] || 0) + 0.5 * buf[j] + 0.25 * (buf[j + 1] || 0);
+          }
+          src = half; o = 0;
+        }
+        for (let tau = 1; tau <= maxTau; tau++) d[tau] = diffAt(src, o, win, tau);
+        d[0] = 1;
+        let run = 0;
+        for (let tau = 1; tau <= maxTau; tau++) { run += d[tau]; d[tau] = run > 0 ? (d[tau] * tau) / run : 1; }
+        let tau = -1;
+        for (let t = minTau; t <= maxTau; t++) {
+          if (d[t] < 0.15) { while (t + 1 <= maxTau && d[t + 1] < d[t]) t++; tau = t; break; }
+        }
+        if (tau < 0) return { midi: null, rms, conf: 0 };
+        const conf = 1 - d[tau];
+        // Refine at full rate around the best period
+        const t0 = tau * f;
+        const lo = Math.max(2, t0 - 2 * f), hi = t0 + 2 * f;
+        let bt = lo, bv = Infinity;
+        const vals = [];
+        for (let t = lo; t <= hi; t++) { const v = diffAt(buf, off, fullWin, t); vals.push(v); if (v < bv) { bv = v; bt = t; } }
+        let period = bt;
+        const j = bt - lo;
+        if (j > 0 && j < vals.length - 1) {
+          const den = vals[j - 1] + vals[j + 1] - 2 * vals[j];
+          if (den > 0) period = bt + (vals[j - 1] - vals[j + 1]) / (2 * den);
+        }
+        return { midi: 69 + 12 * Math.log2(sr / period / 440), rms, conf };
+      },
+    };
+  }
+
+  // The sung pitch moved by whole octaves to sit nearest the written note, so a man singing
+  // a part an octave down (or a tenor line written in treble clef) still counts.
+  function fold(sung, target) {
+    return sung - 12 * Math.round((sung - target) / 12);
+  }
+  // Cents away from the nearest acceptable written note (the note itself, or another note of its chord)
+  function centsOff(sung, note) {
+    let best = (fold(sung, note.midi) - note.midi) * 100;
+    (note.alts || []).forEach((m) => { const c = (fold(sung, m) - m) * 100; if (Math.abs(c) < Math.abs(best)) best = c; });
+    return best;
+  }
+
+  // ---------- Scoring ----------
+  // How in tune one moment is: full marks within 25 cents (a quarter of a semitone), none past 75.
+  const tuneScore = (c) => clamp((75 - Math.abs(c)) / 50, 0, 1);
+  // How on time an entry is: full marks within 80 ms, none past 300 ms.
+  const timeScore = (ms) => clamp((300 - Math.abs(ms)) / 220, 0, 1);
+
+  // frames: [{ t (score seconds), midi|null }] sorted by t. opts.k = playback speed (1 = written tempo).
+  // opts.prev = the note before (to know if this one repeats the same pitch).
+  function scoreNote(note, frames, opts) {
+    opts = opts || {};
+    const k = opts.k || 1;
+    const s = note.start, e = note.start + note.dur;
+    const inWin = (a, b) => {
+      const out = [];
+      for (const f of frames) { if (f.t < a) continue; if (f.t >= b) break; out.push(f); }
+      return out;
+    };
+    // Entry: first moment near the note's pitch, from 300 ms early to 400 ms late (real time)
+    const early = 0.3 * k, late = Math.min(0.4 * k, note.dur * 0.7);
+    const win = inWin(s - early, s + late);
+    const near = (f) => f.midi != null && Math.abs(centsOff(f.midi, note)) <= 60;
+    const prev = opts.prev;
+    const tied = prev && Math.round(prev.midi) === Math.round(note.midi) && Math.abs(prev.start + prev.dur - s) < 0.06 * k;
+    let onset = null;
+    for (let i = 0; i < win.length; i++) {
+      if (!near(win[i])) continue;
+      if (tied) {
+        // The same pitch again: the new entry shows as a short break (a consonant or a breath)
+        if (i > 0 && win[i - 1].midi == null) { onset = win[i].t; break; }
+        continue;
+      }
+      if (near(win[i + 1] || {}) && near(win[i + 2] || {})) { onset = win[i].t; break; }
+    }
+    // Tuning: the middle of the note, after the entry and any scoop
+    const from = Math.max(s, onset == null ? s : onset) + Math.min(0.12 * k, note.dur * 0.25);
+    const to = e - note.dur * 0.1;
+    const body = inWin(from, Math.max(from + 0.02, to));
+    const voiced = body.filter((f) => f.midi != null);
+    const cents = voiced.map((f) => centsOff(f.midi, note));
+    const voicedShare = body.length ? voiced.length / body.length : 0;
+    const sung = voicedShare >= 0.35 && cents.some((c) => Math.abs(c) <= 150);
+    if (!sung) return { sung: false, grade: 'missed', pitch: 0, cents: null, timing: null, timingMs: null, score: 0 };
+    const pitch = mean(cents.map(tuneScore));
+    const ms = onset == null ? null : Math.round(((onset - s) / k) * 1000);
+    const timing = ms == null ? null : timeScore(ms);
+    const score = 0.65 * pitch + 0.35 * (timing == null ? pitch : timing);
+    const grade = pitch >= 0.75 && (timing == null || timing >= 0.5) ? 'good' : pitch >= 0.4 ? 'close' : 'off';
+    return { sung: true, grade, pitch, cents: Math.round(median(cents)), timing, timingMs: ms, score };
+  }
+
+  // Whole run (or a loop): overall marks, a mark per bar, the hardest bars, and plain-words tips.
+  function summarize(notes, results, opts) {
+    opts = opts || {};
+    const k = opts.k || 1;
+    const rows = notes.map((n, i) => ({ n, r: results[i] })).filter((x) => x.r);
+    if (!rows.length) return null;
+    const weight = (n) => Math.min(n.dur / k, 2) + 0.25;
+    let wSum = 0, sSum = 0;
+    rows.forEach(({ n, r }) => { const w = weight(n); wSum += w; sSum += w * r.score; });
+    const sungRows = rows.filter((x) => x.r.sung);
+    const timed = sungRows.filter((x) => x.r.timing != null);
+    const out = {
+      overall: Math.round((100 * sSum) / wSum),
+      inTune: sungRows.length ? Math.round(100 * mean(sungRows.map((x) => x.r.pitch))) : 0,
+      onTime: timed.length ? Math.round(100 * mean(timed.map((x) => x.r.timing))) : null,
+      sung: Math.round((100 * sungRows.length) / rows.length),
+      notes: rows.length, missed: rows.length - sungRows.length,
+    };
+    // Bars
+    const bars = new Map();
+    rows.forEach(({ n, r }) => {
+      if (!bars.has(n.measure)) bars.set(n.measure, { bar: n.measure, w: 0, s: 0, notes: 0 });
+      const b = bars.get(n.measure), w = weight(n);
+      b.w += w; b.s += w * r.score; b.notes++;
+    });
+    out.bars = [...bars.values()].sort((a, b) => a.bar - b.bar).map((b) => ({ bar: b.bar, score: Math.round((100 * b.s) / b.w), notes: b.notes }));
+    // Hardest stretches: the weakest bars under 75, joined with a weak neighbour, at most three
+    const weak = out.bars.filter((b) => b.score < 75).sort((a, b) => a.score - b.score).slice(0, 3);
+    const ranges = [];
+    weak.sort((a, b) => a.bar - b.bar).forEach((b) => {
+      const last = ranges[ranges.length - 1];
+      if (last && b.bar - last.to <= 1) { last.to = b.bar; last.score = Math.min(last.score, b.score); }
+      else ranges.push({ from: b.bar, to: b.bar, score: b.score });
+    });
+    out.hardest = ranges.sort((a, b) => a.score - b.score);
+
+    // Tendencies, in plain words
+    const tips = [];
+    const cents = sungRows.map((x) => x.r.cents);
+    const mc = median(cents);
+    if (cents.length >= 4 && mc <= -15) tips.push({ kind: 'flat', text: `You tend to sing a little flat (about ${Math.abs(Math.round(mc))} cents under the note). Think "up" as you land on each note.` });
+    if (cents.length >= 4 && mc >= 15) tips.push({ kind: 'sharp', text: `You tend to sing a little sharp (about ${Math.round(mc)} cents over the note). Relax and let the note settle.` });
+    if (sungRows.length >= 8) {
+      const third = Math.floor(sungRows.length / 3);
+      const a = median(sungRows.slice(0, third).map((x) => x.r.cents));
+      const b = median(sungRows.slice(-third).map((x) => x.r.cents));
+      if (b - a <= -20) tips.push({ kind: 'drift-flat', text: `Your pitch sank as you went on (about ${Math.round(a - b)} cents lower by the end). Keep the breath support up through long phrases.` });
+      if (b - a >= 20) tips.push({ kind: 'drift-sharp', text: `Your pitch crept up as you went on (about ${Math.round(b - a)} cents higher by the end).` });
+      const sorted = sungRows.map((x) => x.n.midi).sort((p, q) => p - q);
+      const hiCut = sorted[Math.floor(sorted.length * 0.75)];
+      const hi = sungRows.filter((x) => x.n.midi >= hiCut && x.n.midi > sorted[0]);
+      const rest = sungRows.filter((x) => !(x.n.midi >= hiCut && x.n.midi > sorted[0]));
+      if (hi.length >= 3 && rest.length >= 3) {
+        const h = median(hi.map((x) => x.r.cents)), r = median(rest.map((x) => x.r.cents));
+        if (h - r <= -20) tips.push({ kind: 'high-flat', text: `Your high notes (${noteName(hiCut)} and up) come out flat compared with the rest. Aim slightly above them.` });
+        if (h - r >= 20) tips.push({ kind: 'high-sharp', text: `Your high notes (${noteName(hiCut)} and up) come out sharp compared with the rest.` });
+      }
+    }
+    const ms = timed.map((x) => x.r.timingMs);
+    if (ms.length >= 4) {
+      const m = median(ms);
+      if (m >= 70) tips.push({ kind: 'late', text: `You come in a little late (about ${Math.round(m)} ms after the beat). Breathe before the beat so the note starts on it.` });
+      if (m <= -70) tips.push({ kind: 'early', text: `You come in a little early (about ${Math.round(-m)} ms before the beat).` });
+    }
+    if (out.missed >= Math.max(2, rows.length * 0.15)) tips.push({ kind: 'missed', text: `${out.missed} notes weren't heard. Sing out a bit more, or move closer to the microphone.` });
+    if (!tips.length && out.overall >= 85) tips.push({ kind: 'great', text: 'Well in tune and on time. Try it faster, or with your own part turned off.' });
+    out.tips = tips;
+    return out;
+  }
+
+  const api = { buildLines, monophonic, detector, fold, centsOff, scoreNote, summarize, tuneScore, timeScore, noteName, median };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.Practice = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const P = window.Practice;
+  const EXAMPLE = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE score-partwise  PUBLIC \"-//Recordare//DTD MusicXML 4.0 Partwise//EN\" \"http://www.musicxml.org/dtds/partwise.dtd\">\n<score-partwise version=\"4.0\">\n  <movement-title>bwv66.6.mxl</movement-title>\n  <identification>\n    <creator type=\"composer\">Music21</creator>\n    <encoding>\n      <encoding-date>2026-11-25</encoding-date>\n      <software>music21 v.10.5.2</software>\n      <software>Finale for Macintosh</software>\n      <software>Dolet Light for Finale 2006</software>\n      <supports element=\"beam\" type=\"yes\" />\n      <supports element=\"stem\" type=\"yes\" />\n      <supports element=\"accidental\" type=\"yes\" />\n    </encoding>\n  </identification>\n  <defaults>\n    <scaling>\n      <millimeters>7</millimeters>\n      <tenths>40</tenths>\n    </scaling>\n  </defaults>\n  <part-list>\n    <part-group number=\"1\" type=\"start\">\n      <group-symbol>bracket</group-symbol>\n      <group-barline>yes</group-barline>\n    </part-group>\n    <score-part id=\"P1\">\n      <part-name>Soprano</part-name>\n      <part-abbreviation>S.</part-abbreviation>\n      <score-instrument id=\"I6c13493468ccd6b4bf1efdf7f62a3412\">\n        <instrument-name>Instrument 1</instrument-name>\n      </score-instrument>\n    </score-part>\n    <score-part id=\"P2\">\n      <part-name>Alto</part-name>\n      <part-abbreviation>A.</part-abbreviation>\n      <score-instrument id=\"I9814f1f297b6e633562121e3e98596ec\">\n        <instrument-name>Instrument 2</instrument-name>\n      </score-instrument>\n    </score-part>\n    <score-part id=\"P3\">\n      <part-name>Tenor</part-name>\n      <part-abbreviation>T.</part-abbreviation>\n      <score-instrument id=\"I614bd42cafe762d563bc2a463b1515d5\">\n        <instrument-name>Instrument 3</instrument-name>\n      </score-instrument>\n    </score-part>\n    <score-part id=\"P4\">\n      <part-name>Bass</part-name>\n      <part-abbreviation>B.</part-abbreviation>\n      <score-instrument id=\"I8f3c597c5bec5aae7f4216d92f0df4b5\">\n        <instrument-name>Instrument 4</instrument-name>\n      </score-instrument>\n    </score-part>\n    <part-group number=\"1\" type=\"stop\" />\n  </part-list>\n  <!--=========================== Part 1 ===========================-->\n  <part id=\"P1\">\n    <!--========================= Measure 0 ==========================-->\n    <measure implicit=\"yes\" number=\"0\">\n      <attributes>\n        <divisions>10080</divisions>\n        <key>\n          <fifths>3</fifths>\n          <mode>minor</mode>\n        </key>\n        <time symbol=\"common\">\n          <beats>4</beats>\n          <beat-type>4</beat-type>\n        </time>\n        <clef>\n          <sign>G</sign>\n          <line>2</line>\n        </clef>\n      </attributes>\n      <direction>\n        <direction-type>\n          <words />\n        </direction-type>\n        <sound tempo=\"96\" />\n      </direction>\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>5</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">begin</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">end</beam>\n      </note>\n    </measure>\n    <!--========================= Measure 1 ==========================-->\n    <measure implicit=\"no\" number=\"1\">\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>5</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n        <notations>\n          <fermata type=\"upright\" />\n        </notations>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>5</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n    </measure>\n    <!--========================= Measure 2 ==========================-->\n    <measure implicit=\"no\" number=\"2\">\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>5</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n        <notations>\n          <fermata type=\"upright\" />\n        </notations>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>5</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n    </measure>\n    <!--========================= Measure 3 ==========================-->\n    <measure implicit=\"no\" number=\"3\">\n      <print new-system=\"yes\" />\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>up</stem>\n        <beam number=\"1\">begin</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>up</stem>\n        <beam number=\"1\">end</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n        <notations>\n          <fermata type=\"upright\" />\n        </notations>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n    </measure>\n    <!--========================= Measure 4 ==========================-->\n    <measure implicit=\"no\" number=\"4\">\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n    </measure>\n    <!--========================= Measure 5 ==========================-->\n    <measure implicit=\"no\" number=\"5\">\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>5</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n        <notations>\n          <fermata type=\"upright\" />\n        </notations>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>5</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n    </measure>\n    <!--========================= Measure 6 ==========================-->\n    <measure implicit=\"no\" number=\"6\">\n      <print new-system=\"yes\" />\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>5</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n    </measure>\n    <!--========================= Measure 7 ==========================-->\n    <measure implicit=\"no\" number=\"7\">\n      <note>\n        <pitch>\n          <step>G</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>20160</duration>\n        <type>half</type>\n        <stem>up</stem>\n        <notations>\n          <fermata type=\"upright\" />\n        </notations>\n      </note>\n    </measure>\n    <!--========================= Measure 8 ==========================-->\n    <measure implicit=\"no\" number=\"8\">\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>20160</duration>\n        <type>half</type>\n        <stem>up</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <tie type=\"start\" />\n        <type>quarter</type>\n        <stem>up</stem>\n        <notations>\n          <tied type=\"start\" />\n        </notations>\n      </note>\n    </measure>\n    <!--========================= Measure 9 ==========================-->\n    <measure implicit=\"no\" number=\"9\">\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <tie type=\"stop\" />\n        <type>quarter</type>\n        <stem>up</stem>\n        <notations>\n          <tied type=\"stop\" />\n        </notations>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>up</stem>\n        <beam number=\"1\">begin</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <accidental>sharp</accidental>\n        <stem>up</stem>\n        <beam number=\"1\">end</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n        <notations>\n          <fermata type=\"upright\" />\n        </notations>\n      </note>\n      <note print-object=\"no\" print-spacing=\"yes\">\n        <rest />\n        <duration>10080</duration>\n        <type>quarter</type>\n      </note>\n      <barline location=\"right\">\n        <bar-style>light-heavy</bar-style>\n      </barline>\n    </measure>\n  </part>\n  <!--=========================== Part 2 ===========================-->\n  <part id=\"P2\">\n    <!--========================= Measure 0 ==========================-->\n    <measure implicit=\"yes\" number=\"0\">\n      <attributes>\n        <divisions>10080</divisions>\n        <key>\n          <fifths>3</fifths>\n          <mode>minor</mode>\n        </key>\n        <time symbol=\"common\">\n          <beats>4</beats>\n          <beat-type>4</beat-type>\n        </time>\n        <clef>\n          <sign>G</sign>\n          <line>2</line>\n        </clef>\n      </attributes>\n      <direction>\n        <direction-type>\n          <words />\n        </direction-type>\n        <sound tempo=\"96\" />\n      </direction>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n    </measure>\n    <!--========================= Measure 1 ==========================-->\n    <measure implicit=\"no\" number=\"1\">\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n    </measure>\n    <!--========================= Measure 2 ==========================-->\n    <measure implicit=\"no\" number=\"2\">\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>up</stem>\n        <beam number=\"1\">begin</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>up</stem>\n        <beam number=\"1\">end</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n    </measure>\n    <!--========================= Measure 3 ==========================-->\n    <measure implicit=\"no\" number=\"3\">\n      <print new-system=\"yes\" />\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>up</stem>\n        <beam number=\"1\">begin</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>up</stem>\n        <beam number=\"1\">end</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <accidental>sharp</accidental>\n        <stem>up</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n    </measure>\n    <!--========================= Measure 4 ==========================-->\n    <measure implicit=\"no\" number=\"4\">\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>D</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <accidental>sharp</accidental>\n        <stem>up</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n    </measure>\n    <!--========================= Measure 5 ==========================-->\n    <measure implicit=\"no\" number=\"5\">\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>up</stem>\n        <beam number=\"1\">begin</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>up</stem>\n        <beam number=\"1\">end</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n    </measure>\n    <!--========================= Measure 6 ==========================-->\n    <measure implicit=\"no\" number=\"6\">\n      <print new-system=\"yes\" />\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n    </measure>\n    <!--========================= Measure 7 ==========================-->\n    <measure implicit=\"no\" number=\"7\">\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>up</stem>\n        <beam number=\"1\">begin</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <accidental>sharp</accidental>\n        <stem>up</stem>\n        <beam number=\"1\">end</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>up</stem>\n        <beam number=\"1\">begin</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>3</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>up</stem>\n        <beam number=\"1\">end</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>20160</duration>\n        <type>half</type>\n        <stem>up</stem>\n      </note>\n    </measure>\n    <!--========================= Measure 8 ==========================-->\n    <measure implicit=\"no\" number=\"8\">\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>up</stem>\n        <beam number=\"1\">begin</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>up</stem>\n        <beam number=\"1\">end</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>20160</duration>\n        <type>half</type>\n        <stem>up</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>up</stem>\n        <beam number=\"1\">begin</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>up</stem>\n        <beam number=\"1\">end</beam>\n      </note>\n    </measure>\n    <!--========================= Measure 9 ==========================-->\n    <measure implicit=\"no\" number=\"9\">\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>up</stem>\n        <beam number=\"1\">begin</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>up</stem>\n        <beam number=\"1\">end</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n      <note print-object=\"no\" print-spacing=\"yes\">\n        <rest />\n        <duration>10080</duration>\n        <type>quarter</type>\n      </note>\n      <barline location=\"right\">\n        <bar-style>light-heavy</bar-style>\n      </barline>\n    </measure>\n  </part>\n  <!--=========================== Part 3 ===========================-->\n  <part id=\"P3\">\n    <!--========================= Measure 0 ==========================-->\n    <measure implicit=\"yes\" number=\"0\">\n      <attributes>\n        <divisions>10080</divisions>\n        <key>\n          <fifths>3</fifths>\n          <mode>minor</mode>\n        </key>\n        <time symbol=\"common\">\n          <beats>4</beats>\n          <beat-type>4</beat-type>\n        </time>\n        <clef>\n          <sign>F</sign>\n          <line>4</line>\n        </clef>\n      </attributes>\n      <direction>\n        <direction-type>\n          <words />\n        </direction-type>\n        <sound tempo=\"96\" />\n      </direction>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">begin</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">end</beam>\n      </note>\n    </measure>\n    <!--========================= Measure 1 ==========================-->\n    <measure implicit=\"no\" number=\"1\">\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n    </measure>\n    <!--========================= Measure 2 ==========================-->\n    <measure implicit=\"no\" number=\"2\">\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">begin</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">end</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">begin</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">end</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n    </measure>\n    <!--========================= Measure 3 ==========================-->\n    <measure implicit=\"no\" number=\"3\">\n      <print new-system=\"yes\" />\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">begin</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">end</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">begin</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">end</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n    </measure>\n    <!--========================= Measure 4 ==========================-->\n    <measure implicit=\"no\" number=\"4\">\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">begin</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">end</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <alter>1</alter>\n          <octave>3</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n    </measure>\n    <!--========================= Measure 5 ==========================-->\n    <measure implicit=\"no\" number=\"5\">\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>3</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">begin</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">end</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">begin</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">end</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n    </measure>\n    <!--========================= Measure 6 ==========================-->\n    <measure implicit=\"no\" number=\"6\">\n      <print new-system=\"yes\" />\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n    </measure>\n    <!--========================= Measure 7 ==========================-->\n    <measure implicit=\"no\" number=\"7\">\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">begin</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>5040</duration>\n        <tie type=\"start\" />\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">end</beam>\n        <notations>\n          <tied type=\"start\" />\n        </notations>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>5040</duration>\n        <tie type=\"stop\" />\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">begin</beam>\n        <notations>\n          <tied type=\"stop\" />\n        </notations>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">end</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <alter>1</alter>\n          <octave>3</octave>\n        </pitch>\n        <duration>20160</duration>\n        <type>half</type>\n        <accidental>sharp</accidental>\n        <stem>down</stem>\n      </note>\n    </measure>\n    <!--========================= Measure 8 ==========================-->\n    <measure implicit=\"no\" number=\"8\">\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>3</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>20160</duration>\n        <type>half</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">begin</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <alter>1</alter>\n          <octave>3</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <accidental>sharp</accidental>\n        <stem>down</stem>\n        <beam number=\"1\">end</beam>\n      </note>\n    </measure>\n    <!--========================= Measure 9 ==========================-->\n    <measure implicit=\"no\" number=\"9\">\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <alter>1</alter>\n          <octave>3</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <accidental>sharp</accidental>\n        <stem>down</stem>\n      </note>\n      <note print-object=\"no\" print-spacing=\"yes\">\n        <rest />\n        <duration>10080</duration>\n        <type>quarter</type>\n      </note>\n      <barline location=\"right\">\n        <bar-style>light-heavy</bar-style>\n      </barline>\n    </measure>\n  </part>\n  <!--=========================== Part 4 ===========================-->\n  <part id=\"P4\">\n    <!--========================= Measure 0 ==========================-->\n    <measure implicit=\"yes\" number=\"0\">\n      <attributes>\n        <divisions>10080</divisions>\n        <key>\n          <fifths>3</fifths>\n          <mode>minor</mode>\n        </key>\n        <time symbol=\"common\">\n          <beats>4</beats>\n          <beat-type>4</beat-type>\n        </time>\n        <clef>\n          <sign>F</sign>\n          <line>4</line>\n        </clef>\n      </attributes>\n      <direction>\n        <direction-type>\n          <words />\n        </direction-type>\n        <sound tempo=\"96\" />\n      </direction>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">begin</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <alter>1</alter>\n          <octave>3</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">end</beam>\n      </note>\n    </measure>\n    <!--========================= Measure 1 ==========================-->\n    <measure implicit=\"no\" number=\"1\">\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>3</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <alter>1</alter>\n          <octave>3</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <alter>1</alter>\n          <octave>3</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n    </measure>\n    <!--========================= Measure 2 ==========================-->\n    <measure implicit=\"no\" number=\"2\">\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">begin</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>3</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">end</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>2</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <alter>1</alter>\n          <octave>3</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <accidental>sharp</accidental>\n        <stem>down</stem>\n      </note>\n    </measure>\n    <!--========================= Measure 3 ==========================-->\n    <measure implicit=\"no\" number=\"3\">\n      <print new-system=\"yes\" />\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>3</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">begin</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>2</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">end</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>3</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>2</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>3</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n    </measure>\n    <!--========================= Measure 4 ==========================-->\n    <measure implicit=\"no\" number=\"4\">\n      <note>\n        <pitch>\n          <step>G</step>\n          <alter>1</alter>\n          <octave>3</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">begin</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>3</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">end</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <alter>1</alter>\n          <octave>3</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">begin</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">end</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">begin</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>2</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>down</stem>\n        <beam number=\"1\">end</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>3</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n    </measure>\n    <!--========================= Measure 5 ==========================-->\n    <measure implicit=\"no\" number=\"5\">\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>3</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <alter>1</alter>\n          <octave>3</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n    </measure>\n    <!--========================= Measure 6 ==========================-->\n    <measure implicit=\"no\" number=\"6\">\n      <print new-system=\"yes\" />\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <alter>1</alter>\n          <octave>3</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <accidental>sharp</accidental>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>3</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n    </measure>\n    <!--========================= Measure 7 ==========================-->\n    <measure implicit=\"no\" number=\"7\">\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>2</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>up</stem>\n        <beam number=\"1\">begin</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>3</octave>\n        </pitch>\n        <duration>5040</duration>\n        <type>eighth</type>\n        <stem>up</stem>\n        <beam number=\"1\">end</beam>\n      </note>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>3</octave>\n        </pitch>\n        <duration>20160</duration>\n        <type>half</type>\n        <stem>up</stem>\n      </note>\n    </measure>\n    <!--========================= Measure 8 ==========================-->\n    <measure implicit=\"no\" number=\"8\">\n      <note>\n        <pitch>\n          <step>A</step>\n          <alter>1</alter>\n          <octave>2</octave>\n        </pitch>\n        <duration>20160</duration>\n        <type>half</type>\n        <accidental>sharp</accidental>\n        <stem>up</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>2</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>3</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n    </measure>\n    <!--========================= Measure 9 ==========================-->\n    <measure implicit=\"no\" number=\"9\">\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>2</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>up</stem>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>3</octave>\n        </pitch>\n        <duration>10080</duration>\n        <type>quarter</type>\n        <stem>down</stem>\n      </note>\n      <note print-object=\"no\" print-spacing=\"yes\">\n        <rest />\n        <duration>10080</duration>\n        <type>quarter</type>\n      </note>\n      <barline location=\"right\">\n        <bar-style>light-heavy</bar-style>\n      </barline>\n    </measure>\n  </part>\n</score-partwise>";
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); return true; } catch (e) { return false; } },
+  };
+
+  // ---------- Pro (one switch for the whole app until store purchases exist) ----------
+  const Plan = {
+    isPro() { return store.get('plan') === 'pro' || store.get('smm-full-preview') === '1'; },
+    set(on) { store.set('plan', on ? 'pro' : null); store.set('smm-full-preview', on ? '1' : null); },
+  };
+  function refreshPlan() {
+    const pro = Plan.isPro();
+    $('app').classList.toggle('locked', !pro);
+    const pl = $('planLine');
+    pl.textContent = '';
+    if (pro) {
+      pl.append('Pro preview is on. ');
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Turn it off';
+      b.onclick = () => { Plan.set(false); $('trainerOn').checked = false; refreshPlan(); if (state.summary) renderSummary(); };
+      pl.appendChild(b);
+    } else pl.textContent = 'Free plan: practise any part with live feedback and an overall score. Pro adds bar-by-bar marks, tips, the speed trainer and score history.';
+  }
+  function requirePro() {
+    if (Plan.isPro()) return Promise.resolve(true);
+    const d = $('proDialog');
+    return new Promise((resolve) => {
+      d.addEventListener('close', () => {
+        if (d.returnValue === 'preview') { Plan.set(true); refreshPlan(); resolve(true); } else resolve(false);
+      }, { once: true });
+      d.returnValue = '';
+      d.showModal();
+    });
+  }
+
+  // ---------- State ----------
+  const prefs = (() => { try { return JSON.parse(store.get('smm-practice-prefs') || '{}'); } catch (e) { return {}; } })();
+  const savePrefs = () => store.set('smm-practice-prefs', JSON.stringify(prefs));
+  const state = {
+    xml: null, score: null, lines: [], mine: null, vols: {}, solo: null, mode: prefs.mode || 'learn',
+    osmd: null, cursorBeats: [], session: null, latest: new Map(), summary: null, songKey: '', name: '',
+  };
+  const myLine = () => state.lines.find((l) => l.id === state.mine);
+
+  // ---------- Opening music ----------
+  function hash(s) { let h = 5381; for (let i = 0; i < s.length; i += 7) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36) + s.length.toString(36); }
+  function setStatus(msg, kind) { const s = $('musicStatus'); s.textContent = msg; s.className = 'status' + (kind ? ' ' + kind : ''); }
+
+  async function openMusic(xml, name, remember) {
+    stop();
+    const score = window.Score.parse(xml);
+    if (!score.notes.length) throw new Error('No notes were found in this file.');
+    const lines = P.buildLines(score);
+    if (!lines.length) throw new Error('No singable parts were found in this file.');
+    Object.assign(state, { xml, score, lines, name: score.title || name || 'Your score', songKey: hash(xml), latest: new Map(), summary: null });
+    if (remember) store.set('smm-practice-score', JSON.stringify({ xml, name }));
+    // Your part: the one you picked last time with the same voice name, else the top line
+    const prev = prefs.voice && lines.find((l) => l.guess === prefs.voice || l.name === prefs.voice);
+    state.mine = (prev || lines[0]).id;
+    state.solo = null;
+    $('facts').hidden = false;
+    $('facts').innerHTML = '';
+    const fact = (k, v) => { const s = document.createElement('span'); s.append(k + ' '); const b = document.createElement('b'); b.textContent = v; s.appendChild(b); $('facts').appendChild(s); };
+    fact('Title', state.name);
+    fact('Bars', String(score.measures));
+    fact('Parts', String(lines.length));
+    fact('Tempo', score.bpm + ' bpm' + (score.tempoGiven ? '' : ' (not marked)'));
+    $('loopFrom').max = $('loopTo').max = score.measures;
+    $('loopFrom').value = 1; $('loopTo').value = Math.min(4, score.measures);
+    $('partPanel').hidden = false; $('singPanel').hidden = false; $('resPanel').hidden = true;
+    applyMode(state.mode);
+    updateSpeedText();
+    drawLane();
+    await renderSheet();
+  }
+
+  $('fileIn').addEventListener('change', async (e) => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    try {
+      const xml = await window.Score.readFile(new Uint8Array(await f.arrayBuffer()));
+      await openMusic(xml, f.name.replace(/\.(mxl|musicxml|xml)$/i, ''), true);
+      setStatus(`Opened ${f.name}. Pick your part below.`, 'ok');
+    } catch (err) { setStatus(err.message || 'That file could not be opened.', 'err'); }
+  });
+  $('exampleBtn').addEventListener('click', async () => {
+    try {
+      await openMusic(EXAMPLE, 'Bach chorale BWV 66.6', true);
+      setStatus('Opened the example: a Bach chorale for soprano, alto, tenor and bass. Pick your part below.', 'ok');
+    } catch (err) { setStatus(err.message, 'err'); }
+  });
+
+  // ---------- Parts and mix ----------
+  const MODES = {
+    learn: { mine: 100, others: 35 },
+    blend: { mine: 45, others: 80 },
+    alone: { mine: 0, others: 80 },
+  };
+  function applyMode(mode) {
+    state.mode = mode;
+    if (MODES[mode]) {
+      prefs.mode = mode; savePrefs();
+      state.lines.forEach((l) => { state.vols[l.id] = l.id === state.mine ? MODES[mode].mine : MODES[mode].others; });
+    }
+    document.querySelectorAll('#modes button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
+    renderMix();
+  }
+  $('modes').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { state.solo = null; applyMode(b.dataset.mode); } });
+
+  function renderMix() {
+    const box = $('mix');
+    box.textContent = '';
+    state.lines.forEach((l) => {
+      const row = document.createElement('div');
+      row.className = 'mix-row' + (l.id === state.mine ? ' mine' : '');
+      const pick = document.createElement('label'); pick.className = 'pick';
+      const r = document.createElement('input'); r.type = 'radio'; r.name = 'mine'; r.checked = l.id === state.mine;
+      r.addEventListener('change', () => {
+        state.mine = l.id; prefs.voice = l.guess; savePrefs();
+        state.latest = new Map(); state.summary = null; $('resPanel').hidden = true;
+        applyMode(MODES[state.mode] ? state.mode : 'learn');
+        drawLane();
+      });
+      const txt = document.createElement('span');
+      const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = l.name;
+      const rg = document.createElement('span'); rg.className = 'rg'; rg.textContent = `  ${P.noteName(l.low)}–${P.noteName(l.high)}`;
+      txt.append(nm, rg);
+      if (l.id === state.mine) { const y = document.createElement('span'); y.className = 'you'; y.textContent = '  your part'; txt.appendChild(y); }
+      pick.append(r, txt);
+      const vol = document.createElement('input'); vol.type = 'range'; vol.min = 0; vol.max = 100; vol.step = 5;
+      vol.value = state.vols[l.id] ?? 70; vol.setAttribute('aria-label', `${l.name} volume`);
+      vol.addEventListener('input', () => {
+        state.vols[l.id] = +vol.value; state.mode = 'custom';
+        document.querySelectorAll('#modes button').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+      });
+      const solo = document.createElement('button'); solo.type = 'button'; solo.className = 'btn small solo'; solo.textContent = 'Solo';
+      solo.setAttribute('aria-pressed', String(state.solo === l.id));
+      solo.title = 'Play only this part';
+      solo.addEventListener('click', () => { state.solo = state.solo === l.id ? null : l.id; renderMix(); });
+      row.append(pick, vol, solo);
+      box.appendChild(row);
+    });
+  }
+  function volumeOf(id) {
+    if (state.solo) return state.solo === id ? 1 : 0;
+    return (state.vols[id] ?? 70) / 100;
+  }
+
+  // ---------- Timing helpers ----------
+  function secAt(beat) {
+    const map = state.score.tempoMap;
+    let seg = map[0];
+    for (const s of map) if (s.beat <= beat + 1e-9) seg = s; else break;
+    return seg.sec + ((beat - seg.beat) * 60) / seg.bpm;
+  }
+  function beatAt(sec) {
+    const map = state.score.tempoMap;
+    let seg = map[0];
+    for (const s of map) if (s.sec <= sec + 1e-9) seg = s; else break;
+    return seg.beat + ((sec - seg.sec) * seg.bpm) / 60;
+  }
+  const barStart = (bar) => state.score.measureBeats[Math.max(0, Math.min(bar - 1, state.score.measureBeats.length - 1))] || 0;
+  const barEnd = (bar) => (bar < state.score.measureBeats.length ? state.score.measureBeats[bar] : beatAt(state.score.duration));
+  function barOf(beat) {
+    const mb = state.score.measureBeats;
+    let b = 1;
+    for (let i = 0; i < mb.length; i++) if (mb[i] <= beat + 1e-6) b = i + 1; else break;
+    return b;
+  }
+  const targetSpeed = () => Number($('speed').value) / 100;
+  function updateSpeedText(k) {
+    k = k || targetSpeed();
+    $('speedOut').textContent = Math.round(k * 100) + '%';
+    if (state.score) $('bpmOut').textContent = `${Math.round(state.score.bpm * k)} beats a minute (written ${state.score.bpm})`;
+  }
+  $('speed').addEventListener('input', () => updateSpeedText());
+  $('speed').addEventListener('change', () => { const s = state.session; if (s && !s.trainer) restartAt(s.lastBeat || 0); });
+  $('offset').addEventListener('input', () => { $('offsetOut').textContent = $('offset').value + ' ms'; prefs.offset = +$('offset').value; savePrefs(); });
+  $('phones').addEventListener('change', () => { prefs.phones = $('phones').value; savePrefs(); });
+  $('countIn').addEventListener('change', () => { prefs.countIn = $('countIn').checked; savePrefs(); });
+  $('metro').addEventListener('change', () => { prefs.metro = $('metro').checked; savePrefs(); });
+  $('trainerOn').addEventListener('change', async () => {
+    if ($('trainerOn').checked && !(await requirePro())) { $('trainerOn').checked = false; return; }
+    if ($('trainerOn').checked) $('loopOn').checked = true;
+  });
+  for (const id of ['loopFrom', 'loopTo']) $(id).addEventListener('change', () => {
+    const m = state.score ? state.score.measures : 1;
+    let a = Math.max(1, Math.min(m, +$('loopFrom').value || 1)), b = Math.max(1, Math.min(m, +$('loopTo').value || a));
+    if (b < a) [a, b] = [b, a];
+    $('loopFrom').value = a; $('loopTo').value = b;
+  });
+  if (prefs.offset != null) { $('offset').value = prefs.offset; $('offsetOut').textContent = prefs.offset + ' ms'; }
+  if (prefs.phones) $('phones').value = prefs.phones;
+  if (prefs.countIn != null) $('countIn').checked = prefs.countIn;
+  if (prefs.metro != null) $('metro').checked = prefs.metro;
+
+  // ---------- Audio ----------
+  let ac = null;
+  function audio() {
+    if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+    if (ac.state === 'suspended') ac.resume();
+    return ac;
+  }
+  function click(when, strong) {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.frequency.value = strong ? 1600 : 1100;
+    g.gain.setValueAtTime(0, when);
+    g.gain.linearRampToValueAtTime(strong ? 0.35 : 0.22, when + 0.002);
+    g.gain.exponentialRampToValueAtTime(0.001, when + 0.06);
+    o.connect(g); g.connect(ac.destination);
+    o.start(when); o.stop(when + 0.08);
+    return o;
+  }
+  // Beat clicks: quarter notes, or dotted quarters in 6/8, 9/8 and 12/8
+  function beatUnit() {
+    const ts = state.score.timeSig;
+    if (ts.beatType === 8 && ts.beats % 3 === 0 && ts.beats > 3) return { unit: 1.5, count: ts.beats / 3 };
+    return { unit: 4 / ts.beatType, count: ts.beats };
+  }
+  // How late the singer's voice reaches the microphone compared with when the app plays a note
+  function latency() {
+    const out = (ac.outputLatency || 0) + (ac.baseLatency || 0);
+    return out + 0.02 + ($('phones').value === 'bt' ? 0.18 : 0) + (Number($('offset').value) || 0) / 1000;
+  }
+
+  // ---------- Microphone ----------
+  let mic = null;
+  async function openMic() {
+    if (mic) return mic;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('This browser cannot use the microphone here. Open the app in Chrome, Edge, Safari or Firefox.');
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false } });
+    const src = ac.createMediaStreamSource(stream);
+    const an = ac.createAnalyser();
+    an.fftSize = 2048;
+    src.connect(an);
+    mic = { stream, src, an, buf: new Float32Array(an.fftSize), det: P.detector(ac.sampleRate), noise: 0.002, last: [] };
+    return mic;
+  }
+  function closeMic() {
+    if (!mic) return;
+    mic.stream.getTracks().forEach((t) => t.stop());
+    try { mic.src.disconnect(); } catch (e) {}
+    mic = null;
+  }
+  function listenOnce() {
+    const s = state.session;
+    if (!s || !mic) return;
+    mic.an.getFloatTimeDomainData(mic.buf);
+    const r = mic.det.detect(mic.buf);
+    // A slowly adapting noise floor, so room noise is not taken for singing
+    if (r.rms < mic.noise) mic.noise = Math.max(0.0005, r.rms); else mic.noise += (r.rms - mic.noise) * 0.002;
+    const voiced = r.midi != null && r.rms > Math.max(0.004, mic.noise * 3) && r.midi > 30 && r.midi < 96;
+    const when = ac.currentTime - (mic.det.need / 2) / ac.sampleRate - latency();
+    const at = positionAt(when);
+    if (!at) return;
+    const midi = voiced ? r.midi : null;
+    at.pass.frames.push({ t: at.sec, midi });
+    s.lastVoice = { midi, time: ac.currentTime };
+  }
+
+  // ---------- A practice run: one or more passes over the music (passes repeat when looping) ----------
+  function playable() {
+    const out = [];
+    state.lines.forEach((l) => { l.notes.forEach((n) => out.push({ n, line: l.id })); });
+    return out.sort((a, b) => a.n.start - b.n.start);
+  }
+  function newPass(s, t0, k) {
+    const startSec = secAt(s.fromBeat), endSec = s.toBeat == null ? state.score.duration : secAt(s.toBeat);
+    const line = myLine();
+    const idx = [];
+    line.notes.forEach((n, i) => { if (n.start >= startSec - 1e-6 && n.start < endSec - 1e-6) idx.push(i); });
+    const pass = { num: s.passes.length + 1, t0, k, startSec, endSec, tEnd: t0 + (endSec - startSec) / k, frames: [], results: new Map(), idx, next: 0, clickBeat: s.fromBeat, scored: 0 };
+    let i = 0;
+    while (i < s.all.length && s.all[i].n.start < startSec - 1e-6) i++;
+    pass.next = i;
+    s.passes.push(pass);
+    return pass;
+  }
+  function positionAt(time) {
+    const s = state.session;
+    if (!s || !s.passes.length || time < s.passes[0].t0 - 0.5) return null;
+    let p = s.passes[0];
+    for (const q of s.passes) if (q.t0 <= time) p = q; else break;
+    return { pass: p, sec: p.startSec + (time - p.t0) * p.k };
+  }
+
+  function pump() {
+    const s = state.session;
+    if (!s) return;
+    const horizon = ac.currentTime + 1.5;
+    let p = s.passes[s.passes.length - 1];
+    // Another time round when repeating
+    if (s.toBeat != null && p.tEnd < horizon + 0.3) {
+      let k = p.k;
+      if (s.trainer) k = Math.min(s.k, Math.round((k + 0.05) * 100) / 100);
+      p.full = true;
+      p = newPass(s, p.tEnd, k);
+    }
+    for (const q of s.passes) {
+      if (q.done) continue;
+      while (q.next < s.all.length) {
+        const { n, line } = s.all[q.next];
+        if (n.start >= q.endSec - 1e-6) { q.done = true; break; }
+        const when = q.t0 + (n.start - q.startSec) / q.k;
+        if (when > horizon) break;
+        const v = volumeOf(line);
+        if (v > 0.01) {
+          const len = Math.min(n.dur, q.endSec - n.start) / q.k;
+          s.nodes.push(...window.Piano.note(ac, n.midi, Math.max(when, ac.currentTime), len, Math.pow(v, 1.5) * s.base));
+        }
+        q.next++;
+      }
+      if (q.next >= s.all.length) q.done = true;
+      if (s.metro) {
+        const { unit } = beatUnit();
+        const endBeat = s.toBeat == null ? beatAt(state.score.duration) : s.toBeat;
+        while (q.clickBeat < endBeat - 1e-6) {
+          const when = q.t0 + (secAt(q.clickBeat) - q.startSec) / q.k;
+          if (when > horizon) break;
+          const strong = Math.abs(((q.clickBeat - barStart(barOf(q.clickBeat))) % (unit * beatUnit().count))) < 1e-6;
+          if (when >= ac.currentTime) s.nodes.push(click(when, strong));
+          q.clickBeat += unit;
+        }
+      }
+    }
+    if (s.nodes.length > 4000) s.nodes.splice(0, s.nodes.length - 4000);
+    // End of the music
+    const last = s.passes[s.passes.length - 1];
+    if (s.toBeat == null && ac.currentTime > last.tEnd + 0.6) finish();
+  }
+
+  // Score each of your notes once the singer has had time to finish it
+  function scoreDue(force) {
+    const s = state.session;
+    if (!s || !s.mic) return;
+    const line = myLine();
+    const now = ac.currentTime - latency();
+    s.passes.forEach((p) => {
+      if (p.scoredAll) return;
+      const at = p.startSec + (now - p.t0) * p.k;
+      p.idx.forEach((i) => {
+        if (p.results.has(i)) return;
+        const n = line.notes[i];
+        const end = Math.min(n.start + n.dur, p.endSec);
+        if (!force && at < end + 0.35 * p.k) return;
+        if (force && at < end) return; // stopped before this note was over: leave it out
+        const prev = i > 0 ? line.notes[i - 1] : null;
+        const r = P.scoreNote(Object.assign({}, n, { dur: end - n.start }), p.frames, { k: p.k, prev });
+        p.results.set(i, r);
+        state.latest.set(i, r);
+      });
+      const finished = p.idx.every((i) => p.results.has(i));
+      if (finished && !p.scoredAll && (p.full || force || now > p.tEnd)) {
+        p.scoredAll = true;
+        const notes = p.idx.map((i) => line.notes[i]), res = p.idx.map((i) => p.results.get(i));
+        p.summary = P.summarize(notes, res, { k: p.k });
+        // Keep frames of old passes from piling up
+        if (s.passes.length > 2) s.passes.slice(0, -2).forEach((q) => { q.frames = []; });
+        renderPasses();
+      }
+    });
+  }
+  function renderPasses() {
+    const s = state.session;
+    const done = s ? s.passes.filter((p) => p.summary) : [];
+    const box = $('passes');
+    box.hidden = !(s && s.toBeat != null && done.length);
+    box.textContent = '';
+    done.slice(-12).forEach((p) => {
+      const sp = document.createElement('span');
+      sp.textContent = `Time ${p.num}: ${p.summary.overall}%` + (s.trainer ? ` at ${Math.round(p.k * 100)}%` : '');
+      box.appendChild(sp);
+    });
+  }
+
+  async function start(withMic, fromBeat) {
+    if (!state.score) return;
+    stop();
+    audio();
+    const st = $('singStatus'); st.className = 'status';
+    if (withMic) {
+      try { await openMic(); } catch (err) {
+        st.className = 'status err';
+        st.textContent = err && err.name === 'NotAllowedError'
+          ? 'The microphone is blocked. Click the microphone or lock icon in the address bar, allow the microphone, then try again.'
+          : (err && err.message) || 'The microphone could not be opened.';
+        return;
+      }
+    }
+    if (!withMic) closeMic();
+    const loop = $('loopOn').checked;
+    const trainer = loop && $('trainerOn').checked && Plan.isPro();
+    const kTarget = targetSpeed();
+    const k = trainer ? Math.min(0.7, kTarget) : kTarget;
+    const from = fromBeat != null ? fromBeat : loop ? barStart(+$('loopFrom').value) : 0;
+    const toBeat = loop ? barEnd(+$('loopTo').value) : null;
+    const activeLines = state.lines.filter((l) => volumeOf(l.id) > 0.01).length || 1;
+    const s = {
+      mic: withMic, fromBeat: from, toBeat, k: kTarget, trainer, metro: $('metro').checked,
+      all: playable(), passes: [], nodes: [], base: Math.min(1, 1.5 / Math.sqrt(activeLines)), timers: [], lastBeat: from,
+    };
+    state.session = s;
+    // Count-in: one bar of clicks
+    let t0 = ac.currentTime + 0.15;
+    if ($('countIn').checked && fromBeat == null) {
+      const { unit, count } = beatUnit();
+      const bpm = state.score.tempoMap.reduce((b, m) => (m.beat <= from + 1e-9 ? m.bpm : b), state.score.tempoMap[0].bpm);
+      const each = (unit * 60) / bpm / k;
+      for (let i = 0; i < count; i++) s.nodes.push(click(t0 + i * each, i === 0));
+      s.countIn = { t0, each, count };
+      t0 += count * each;
+    }
+    newPass(s, t0, k);
+    updateSpeedText(k);
+    pump();
+    s.timers.push(setInterval(pump, 200));
+    if (withMic) s.timers.push(setInterval(() => { listenOnce(); }, 12), setInterval(() => scoreDue(false), 100));
+    state.latest = fromBeat != null ? state.latest : new Map();
+    $('stopBtn').disabled = false;
+    $('singBtn').disabled = $('listenBtn').disabled = true;
+    st.textContent = withMic ? 'Listening. Sing your part when the bars reach the line.' : 'Playing. Press Start singing to be scored.';
+    if (state.osmd) { try { state.osmd.cursor.reset(); state.osmd.cursor.show(); s.ci = 0; } catch (e) {} }
+    s.raf = requestAnimationFrame(frame);
+  }
+  function restartAt(beat) {
+    const s = state.session;
+    if (!s) return;
+    const withMic = s.mic;
+    const loop = s.toBeat != null;
+    const from = loop ? barStart(+$('loopFrom').value) : barStart(barOf(beat));
+    finish(true);
+    start(withMic, from);
+  }
+  // Stop everything (no results)
+  function stop() {
+    const s = state.session;
+    if (!s) return;
+    s.timers.forEach(clearInterval);
+    cancelAnimationFrame(s.raf);
+    s.nodes.forEach((n) => { try { n.stop(); } catch (e) {} });
+    state.session = null;
+    $('count').hidden = true;
+    $('stopBtn').disabled = true;
+    $('singBtn').disabled = $('listenBtn').disabled = false;
+    $('pos').textContent = '';
+    $('rTarget').textContent = $('rYou').textContent = $('rHow').textContent = '–';
+    $('rHow').className = 'how'; $('rNeedle').style.left = '50%';
+    if (state.osmd) { try { state.osmd.cursor.hide(); } catch (e) {} }
+  }
+  // Stop and show results
+  function finish(quiet) {
+    const s = state.session;
+    if (!s) return;
+    if (s.mic) scoreDue(true);
+    stop();
+    if (!quiet) {
+      $('singStatus').className = 'status';
+      $('singStatus').textContent = s.mic ? 'Stopped. Your results are below.' : 'Stopped.';
+      updateSpeedText();
+    }
+    if (s.mic && !quiet) {
+      const line = myLine();
+      const idx = [...state.latest.keys()].sort((a, b) => a - b);
+      if (!idx.length) return;
+      const sum = P.summarize(idx.map((i) => line.notes[i]), idx.map((i) => state.latest.get(i)), { k: s.k });
+      if (!sum) return;
+      sum.passes = s.passes.filter((p) => p.summary).map((p) => ({ num: p.num, overall: p.summary.overall, k: p.k }));
+      sum.part = line.name;
+      sum.speed = Math.round(s.k * 100);
+      sum.range = s.toBeat != null ? `bars ${$('loopFrom').value}–${$('loopTo').value}` : 'whole piece';
+      state.summary = sum;
+      saveHistory(sum);
+      renderSummary();
+      $('resPanel').hidden = false;
+      $('resPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+  $('singBtn').addEventListener('click', () => start(true));
+  $('listenBtn').addEventListener('click', () => start(false));
+  $('stopBtn').addEventListener('click', () => finish(false));
+
+  // ---------- Drawing: your part as bars moving towards a line, and your voice as a trace ----------
+  const lane = $('lane');
+  const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const GRADE = { good: '--good', close: '--close', off: '--off' };
+  let lastReadout = 0;
+
+  function frame() {
+    const s = state.session;
+    if (!s) return;
+    const now = ac.currentTime - (ac.outputLatency || 0);
+    // Count-in numbers
+    if (s.countIn) {
+      const i = Math.floor((now - s.countIn.t0) / s.countIn.each);
+      const c = $('count');
+      if (i >= 0 && i < s.countIn.count) { c.hidden = false; c.textContent = String(i + 1); }
+      else c.hidden = true;
+    }
+    const at = positionAt(now);
+    const sec = at ? at.sec : secAt(s.fromBeat) - (s.passes[0].t0 - now) * s.passes[0].k;
+    const beat = beatAt(Math.max(0, sec));
+    s.lastBeat = beat;
+    const pass = at ? at.pass : s.passes[0];
+    if (at) $('pos').textContent = `Bar ${barOf(beat)} of ${state.score.measures}` + (s.toBeat != null ? ` · time ${pass.num}` : '');
+    drawLane(sec, pass);
+    if (state.osmd && s.ci != null && at) {
+      const c = state.osmd.cursor;
+      const cb = state.cursorBeats;
+      let target = 0;
+      while (target + 1 < cb.length && cb[target + 1] <= beat + 1e-6) target++;
+      if (target < s.ci) { c.reset(); s.ci = 0; }
+      while (s.ci < target) { c.next(); s.ci++; }
+    }
+    if (performance.now() - lastReadout > 90) { lastReadout = performance.now(); readout(sec); }
+    s.raf = requestAnimationFrame(frame);
+  }
+
+  function noteAt(sec) {
+    const line = myLine();
+    if (!line) return null;
+    for (const n of line.notes) if (n.start <= sec && sec < n.start + n.dur) return n;
+    return null;
+  }
+  function readout(sec) {
+    const s = state.session;
+    const n = noteAt(sec);
+    $('rTarget').textContent = n ? P.noteName(n.midi) : '–';
+    const v = s && s.lastVoice && ac.currentTime - s.lastVoice.time < 0.2 ? s.lastVoice.midi : null;
+    if (!s || !s.mic) { $('rYou').textContent = '–'; $('rHow').textContent = s ? 'Not listening' : '–'; $('rHow').className = 'how'; $('rNeedle').style.left = '50%'; return; }
+    if (v == null) { $('rYou').textContent = '–'; $('rHow').textContent = n ? 'Not hearing you' : 'Rest'; $('rHow').className = 'how'; $('rNeedle').style.left = '50%'; return; }
+    $('rYou').textContent = P.noteName(n ? P.fold(v, n.midi) : v);
+    if (!n) { $('rHow').textContent = 'Rest'; $('rHow').className = 'how'; return; }
+    const c = Math.round(P.centsOff(v, n));
+    const a = Math.abs(c);
+    const word = a <= 25 ? 'In tune' : a <= 75 ? (c < 0 ? 'A bit flat' : 'A bit sharp') : (c < 0 ? 'Too low' : 'Too high');
+    $('rHow').textContent = `${word} (${c > 0 ? '+' : ''}${c}¢)`;
+    $('rHow').className = 'how ' + (a <= 25 ? 'good' : a <= 75 ? 'close' : 'off');
+    $('rNeedle').style.left = `${50 + Math.max(-50, Math.min(50, c / 2))}%`;
+  }
+
+  function drawLane(sec, pass) {
+    const line = myLine();
+    const dpr = window.devicePixelRatio || 1;
+    const w = lane.clientWidth || 600, h = lane.clientHeight || 260;
+    if (lane.width !== Math.round(w * dpr) || lane.height !== Math.round(h * dpr)) { lane.width = Math.round(w * dpr); lane.height = Math.round(h * dpr); }
+    const g = lane.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h);
+    if (!line) return;
+    const s = state.session;
+    const k = pass ? pass.k : targetSpeed();
+    if (sec == null) sec = line.notes[0] ? line.notes[0].start - 1 : 0;
+    const span = 6 * k; // six real seconds across the lane
+    const headX = w * 0.28;
+    const x = (t) => headX + ((t - sec) / span) * w;
+    const lo = line.low - 2.5, hi = line.high + 2.5;
+    const y = (m) => h - 14 - ((m - lo) / (hi - lo)) * (h - 40);
+    const rowH = Math.max(6, Math.min(18, (h - 40) / (hi - lo) * 0.8));
+    // Pitch grid with note names
+    g.font = '500 10px ' + css('--f-mono');
+    g.textBaseline = 'middle';
+    const used = new Set(line.notes.map((n) => n.midi));
+    for (let m = Math.ceil(lo); m <= Math.floor(hi); m++) {
+      g.strokeStyle = css('--line'); g.globalAlpha = used.has(m) ? 0.9 : 0.4; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(0, y(m)); g.lineTo(w, y(m)); g.stroke();
+      if (used.has(m)) { g.globalAlpha = 1; g.fillStyle = css('--muted'); g.fillText(P.noteName(m), 6, y(m)); }
+    }
+    g.globalAlpha = 1;
+    // Loop section shading
+    if (s && s.toBeat != null) {
+      const a = x(secAt(s.fromBeat)), b = x(secAt(s.toBeat));
+      g.fillStyle = css('--accent-soft'); g.globalAlpha = 0.35; g.fillRect(a, 0, b - a, h); g.globalAlpha = 1;
+    }
+    // Bar lines and numbers
+    g.fillStyle = css('--muted'); g.strokeStyle = css('--line'); g.textBaseline = 'top';
+    state.score.measureBeats.forEach((b, i) => {
+      const bx = x(secAt(b));
+      if (bx < -20 || bx > w + 20) return;
+      g.globalAlpha = 0.9; g.beginPath(); g.moveTo(bx, 0); g.lineTo(bx, h); g.stroke();
+      g.globalAlpha = 1; g.fillText(String(i + 1), bx + 3, 3);
+    });
+    // Your notes
+    g.textBaseline = 'top';
+    line.notes.forEach((n, i) => {
+      const x0 = x(n.start), x1 = x(n.start + n.dur);
+      if (x1 < 0 || x0 > w) return;
+      const r = (pass && pass.results.get(i)) || (!s && state.latest.get(i));
+      const active = n.start <= sec && sec < n.start + n.dur;
+      let fill = css('--accent');
+      let alpha = 0.35;
+      if (r) { fill = r.grade === 'missed' ? css('--muted') : css(GRADE[r.grade]); alpha = 0.75; }
+      else if (active) alpha = 0.85;
+      g.globalAlpha = alpha; g.fillStyle = fill;
+      roundRect(g, x0 + 1, y(n.midi) - rowH / 2, Math.max(3, x1 - x0 - 2), rowH, Math.min(5, rowH / 2));
+      g.fill();
+      g.globalAlpha = 1;
+      if (n.lyric && x1 - x0 > 14) { g.fillStyle = css('--ink'); g.font = '500 11px ' + css('--f-body'); g.fillText(n.lyric, x0 + 2, y(n.midi) + rowH / 2 + 2); }
+    });
+    // Your voice
+    if (pass && pass.frames.length) {
+      g.lineWidth = 3; g.lineCap = 'round';
+      let prev = null;
+      for (let j = Math.max(0, pass.frames.length - 900); j < pass.frames.length; j++) {
+        const f = pass.frames[j];
+        const fx = x(f.t);
+        if (fx < -5 || f.midi == null) { prev = null; continue; }
+        const n = noteAt(f.t);
+        const ref = n ? n.midi : (line.low + line.high) / 2;
+        const m = P.fold(f.midi, ref);
+        const c = n ? Math.abs(P.centsOff(f.midi, n)) : 999;
+        const col = !n ? css('--muted') : c <= 25 ? css('--good') : c <= 75 ? css('--close') : css('--off');
+        const pt = { x: fx, y: y(Math.max(lo, Math.min(hi, m))) };
+        if (prev && pt.x - prev.x < 12 && Math.abs(pt.y - prev.y) < 40) {
+          g.strokeStyle = col; g.beginPath(); g.moveTo(prev.x, prev.y); g.lineTo(pt.x, pt.y); g.stroke();
+        }
+        prev = pt;
+      }
+    }
+    // Now line
+    g.strokeStyle = css('--ink'); g.globalAlpha = 0.7; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(headX, 0); g.lineTo(headX, h); g.stroke();
+    g.globalAlpha = 1;
+  }
+  function roundRect(g, x, y, w, h, r) {
+    g.beginPath();
+    g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+    g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
+  }
+  window.addEventListener('resize', () => { if (!state.session) drawLane(); });
+  if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { if (!state.session) drawLane(); });
+
+  // ---------- Sheet music ----------
+  async function renderSheet() {
+    state.osmd = null; state.cursorBeats = [];
+    if (!window.opensheetmusicdisplay) { $('score').innerHTML = '<p class="status" style="padding:16px">The sheet music drawing library did not load. Practice still works.</p>'; return; }
+    $('score').textContent = '';
+    try {
+      const o = new opensheetmusicdisplay.OpenSheetMusicDisplay($('score'), {
+        backend: 'svg', autoResize: true, drawTitle: true, drawPartNames: true, followCursor: true,
+        cursorsOptions: [{ type: 0, color: '#2f55d4', alpha: 0.45, follow: true }],
+      });
+      await o.load(state.xml);
+      o.zoom = $('score').clientWidth < 560 ? 0.6 : 0.85;
+      o.render();
+      const c = o.cursor;
+      c.reset();
+      while (!c.Iterator.EndReached) { state.cursorBeats.push(c.Iterator.currentTimeStamp.RealValue * 4); c.next(); }
+      c.reset(); c.hide();
+      state.osmd = o;
+    } catch (e) {
+      $('score').innerHTML = '<p class="status" style="padding:16px">This score could not be drawn, but you can still practise with it.</p>';
+    }
+  }
+  $('sheetBox').addEventListener('toggle', () => { prefs.sheet = $('sheetBox').open; savePrefs(); });
+  if (prefs.sheet) $('sheetBox').open = true;
+
+  // ---------- Results ----------
+  function historyKey() { return 'smm-practice-history'; }
+  function loadHistory() { try { return JSON.parse(store.get(historyKey()) || '{}'); } catch (e) { return {}; } }
+  function saveHistory(sum) {
+    const all = loadHistory();
+    const key = state.songKey + '|' + sum.part;
+    const list = all[key] || [];
+    list.push({ when: Date.now(), overall: sum.overall, inTune: sum.inTune, onTime: sum.onTime, speed: sum.speed, range: sum.range });
+    all[key] = list.slice(-20);
+    const keys = Object.keys(all);
+    if (keys.length > 60) delete all[keys[0]];
+    store.set(historyKey(), JSON.stringify(all));
+  }
+  const verdict = (x) => (x >= 90 ? 'Excellent' : x >= 75 ? 'Good' : x >= 55 ? 'Getting there' : 'Keep practising');
+  const gradeOf = (x) => (x >= 75 ? 'good' : x >= 50 ? 'close' : 'off');
+
+  function renderSummary() {
+    const sum = state.summary;
+    const box = $('resBody');
+    box.textContent = '';
+    if (!sum) return;
+    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+    const big = el('div', 'big');
+    big.append(el('b', '', sum.overall + '%'), el('span', '', verdict(sum.overall)), el('span', 'hint', `${sum.part}, ${sum.range}, ${sum.speed}% speed`));
+    box.appendChild(big);
+    const meters = el('div', 'meters');
+    [['In tune', sum.inTune], ['On time', sum.onTime], ['Notes sung', sum.sung]].forEach(([k, v]) => {
+      const d = el('div');
+      d.append(el('small', '', k), el('b', '', v == null ? '–' : v + '%'));
+      const bar = el('div', 'bar'); const i = el('i'); i.style.width = (v || 0) + '%'; bar.appendChild(i); d.appendChild(bar);
+      meters.appendChild(d);
+    });
+    box.appendChild(meters);
+    if (sum.passes && sum.passes.length > 1) {
+      const p = el('div', 'passes');
+      sum.passes.forEach((x) => p.appendChild(el('span', '', `Time ${x.num}: ${x.overall}%`)));
+      box.append(el('h3', '', 'Each time round'), p);
+    }
+    if (!Plan.isPro()) {
+      const pb = el('div', 'pro-box');
+      pb.append(el('span', 'badge', 'Pro'));
+      const hard = sum.hardest.length ? `Your hardest ${sum.hardest.length === 1 ? 'stretch is' : 'stretches are'} ready to show you.` : '';
+      pb.append(el('p', '', `See a mark for every bar, jump straight to the hard ones, get tips on what to fix, and track your scores over time. ${hard}`));
+      const b = el('button', 'btn primary', 'See the details');
+      b.type = 'button';
+      b.onclick = async () => { if (await requirePro()) renderSummary(); };
+      pb.appendChild(b);
+      box.appendChild(pb);
+      return;
+    }
+    // Pro details
+    box.appendChild(el('h3', '', 'Bar by bar'));
+    box.appendChild(el('div', 'hint', 'Green is good, yellow is close, red needs work. Tap a bar to repeat it.'));
+    const bars = el('div', 'bars');
+    sum.bars.forEach((b) => {
+      const c = el('button', 'bar-cell ' + gradeOf(b.score), String(b.bar));
+      c.type = 'button';
+      c.title = `Bar ${b.bar}: ${b.score}%`;
+      c.setAttribute('aria-label', `Bar ${b.bar}, ${b.score} percent. Repeat this bar.`);
+      c.onclick = () => practiseBars(b.bar, b.bar);
+      bars.appendChild(c);
+    });
+    box.appendChild(bars);
+    if (sum.hardest.length) {
+      box.appendChild(el('h3', '', 'Work on these'));
+      const row = el('div', 'row');
+      sum.hardest.forEach((r) => {
+        const b = el('button', 'btn', r.from === r.to ? `Repeat bar ${r.from} slowly (${r.score}%)` : `Repeat bars ${r.from}–${r.to} slowly (${r.score}%)`);
+        b.type = 'button';
+        b.onclick = () => practiseBars(r.from, r.to, true);
+        row.appendChild(b);
+      });
+      box.appendChild(row);
+    }
+    if (sum.tips.length) {
+      box.appendChild(el('h3', '', 'Tips'));
+      const ul = el('ul', 'tips');
+      sum.tips.forEach((t) => ul.appendChild(el('li', '', t.text)));
+      box.appendChild(ul);
+    }
+    const hist = (loadHistory()[state.songKey + '|' + sum.part] || []).slice(-6).reverse();
+    if (hist.length > 1) {
+      box.appendChild(el('h3', '', `Your scores for ${sum.part}`));
+      const hl = el('div', 'history');
+      hist.forEach((h) => {
+        const r = el('div');
+        r.append(el('span', 'd', new Date(h.when).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })), el('b', '', h.overall + '%'), el('span', 'hint', `${h.range}, ${h.speed}%`));
+        hl.appendChild(r);
+      });
+      box.appendChild(hl);
+    }
+  }
+  function practiseBars(a, b, slow) {
+    $('loopOn').checked = true;
+    $('loopFrom').value = Math.max(1, a - (a > 1 && b - a < 1 ? 0 : 0));
+    $('loopTo').value = b;
+    if (slow && Plan.isPro()) $('trainerOn').checked = true;
+    $('singPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    $('singStatus').className = 'status ok';
+    $('singStatus').textContent = `Ready to repeat ${a === b ? 'bar ' + a : 'bars ' + a + '–' + b}. Press Start singing.`;
+  }
+
+  // ---------- Start up ----------
+  refreshPlan();
+  (async () => {
+    // Music sent from Photo to Sheet Music, or the score from last time
+    const from = new URLSearchParams(location.search).get('from');
+    const saved = store.get('smm-practice-score');
+    if (!saved) return;
+    try {
+      const { xml, name } = JSON.parse(saved);
+      await openMusic(xml, name, false);
+      setStatus(from === 'photo' ? `Opened the music you read in Photo to Sheet Music. Check the parts below; photo reading can get some rhythms wrong.` : `Opened ${state.name} from last time.`, 'ok');
+    } catch (e) { store.set('smm-practice-score', null); }
+  })();
+
+  // For automated tests
+  window.__practice = { state, positionAt, latency: () => (ac ? latency() : 0), audio: () => ac };
+})();
+</script>

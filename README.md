@@ -1,9 +1,10 @@
 # Song Making Machine
 
-Make songs with your voice. Two modules so far:
+Make songs with your voice. Three modules so far:
 
 - **Hum to Piano** (`docs/index.html`): hum a tune for up to 10 seconds, see each note you hummed, and hear it played back on piano.
 - **Photo to Sheet Music** (`docs/photo.html`): photograph the pages of a score (or open a PDF of it; each PDF page is drawn as an image in the browser with PDF.js and read the same way), see them as sheet music pages, read the notes into MusicXML (export as `.mxl`), and play them back on piano. Playback is a full-version feature; until store purchases exist, a free "preview" switch unlocks it.
+- **Choir Practice** (`docs/practice.html`): open a MusicXML or `.mxl` score (or send one from Photo to Sheet Music), pick your part, set how loud each part plays, and sing along. The app plays the choir on piano, shows your pitch live against your part, and scores how in tune and on time you are. Works without the sheet music reader server.
 
 ## Try it
 
@@ -37,6 +38,8 @@ Known limits of homr: it reads pitch and rhythm on treble and bass clef, not dyn
 - `src/piano.js` is the small piano synthesizer built with the Web Audio API, shared by both modules.
 - `src/score.js` reads MusicXML (and compressed `.mxl`) into timed notes for playback, with ties, chords, several voices and staves, pickup bars and tempo marks.
 - `app/photo.html` is the Photo to Sheet Music page: camera and photo input, a page view with a cleaner "scan look", the reader call, the score drawn with [OpenSheetMusicDisplay](https://opensheetmusicdisplay.org), `.mxl` export, and playback with a speed control and per-line on/off so a singer can hear just their part.
+- `src/practice.js` is the Choir Practice logic: it splits a score into singable lines (a staff with two voices, or a voice written as chords, becomes two lines), names them soprano, alto, tenor and bass from the part names or their ranges, finds the pitch of your voice live from the microphone (YIN on the latest 40 ms of sound), and scores each note: in tune (full marks within 25 cents, any octave), on time (full marks within 80 ms of the beat), and sung or missed. It sums a run into an overall mark, a mark per bar, the hardest bars and plain-words tips (flat, sharp, sinking over the song, high notes flat, early, late).
+- `app/practice.html` is the Choir Practice page: part picker with volume and solo per part, three listening modes (my part loud, blend, others only), speed, repeat a section, count-in and metronome, a timing allowance for Bluetooth headphones, a moving lane of your notes with your voice drawn over it, the sheet music with a cursor, and the results.
 - `build.js` puts them together into `docs/index.html`, `docs/photo.html` (standalone) and `dist/` (page bodies).
 
 ## Develop
@@ -49,6 +52,8 @@ node test/long.test.js       # 2- and 5-minute songs that drift flat (Pro plan):
 node test/musicxml.test.js tmp-mxl && python3 test/check_mxl.py tmp-mxl   # .mxl export, checked with music21
 node test/score.test.js     # MusicXML reading, checked against music21 (needs Playwright)
 python3 test/omr_server.test.py   # reader server request checks and page merging
+node test/practice.test.js        # live pitch detection and scoring with synthetic singing
+node test/practice-page.test.js   # Choir Practice in a browser with a simulated singer as the microphone (needs Playwright, run node build.js first)
 node build.js              # rebuild the pages
 ```
 
@@ -56,5 +61,7 @@ node build.js              # rebuild the pages
 
 - **Free**: records or uploads up to 10 seconds.
 - **Pro**: whole songs up to 5 minutes. Long songs are analysed in the background with a progress bar, the piano roll scrolls, the sheet music follows playback, and tuning follows a singer who drifts flat or sharp over the song.
+
+In Choir Practice, Free covers the whole practice: any part, mix, speed, repeat a section, live feedback and an overall mark (in tune, on time, notes sung). Pro adds the bar-by-bar marks with one-tap repeat of the hard bars, tips, the speed trainer (repeat a section from 70% speed, 5% faster each time round) and a history of your scores per song and part.
 
 For now the page has a "Try Pro" switch for testing. Real purchases will come with the app store version.

@@ -120,6 +120,7 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
     <nav class="modules" aria-label="Modules">
       <a href="index.html">Hum to Piano</a>
       <a href="photo.html" aria-current="page">Photo to Sheet Music</a>
+      <a href="practice.html">Choir Practice</a>
     </nav>
     <h1>Photo to Sheet Music</h1>
     <p>Take a photo of each page of a score, or open a PDF of it. The app reads the notes, shows them as clean sheet music you can export, and plays them back on piano.</p>
@@ -169,6 +170,10 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
       <div class="row" style="margin-top:12px">
         <button class="btn" id="exportBtn" type="button">Export for notation software (.mxl)</button>
         <span class="status" id="exportStatus">Opens in MuseScore, Finale, Sibelius, Dorico and most other notation apps.</span>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn" id="practiceBtn" type="button">Practise a part in Choir Practice</button>
+        <span class="status" id="practiceStatus">Sing your part along with the others and see how in tune and on time you are.</span>
       </div>
     </div>
   </section>
@@ -610,6 +615,15 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
     ex.textContent = 'Downloaded ' + base + '.mxl. Open it in your notation app.';
+  });
+
+  // ---------- Hand the music to Choir Practice ----------
+  $('practiceBtn').addEventListener('click', () => {
+    if (!state.xml) return;
+    let ok = false;
+    try { localStorage.setItem('smm-practice-score', JSON.stringify({ xml: state.xml, name: state.score.title || 'Scanned score' })); ok = true; } catch (e) {}
+    if (ok) location.href = 'practice.html?from=photo';
+    else { $('practiceStatus').textContent = 'This score is too big to pass along directly. Export it as .mxl, then open that file in Choir Practice.'; $('practiceStatus').classList.add('err'); }
   });
 
   // ---------- Playback (full version) ----------

@@ -120,6 +120,7 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
     <nav class="modules" aria-label="Modules">
       <a href="index.html">Hum to Piano</a>
       <a href="photo.html" aria-current="page">Photo to Sheet Music</a>
+      <a href="practice.html">Choir Practice</a>
     </nav>
     <h1>Photo to Sheet Music</h1>
     <p>Take a photo of each page of a score, or open a PDF of it. The app reads the notes, shows them as clean sheet music you can export, and plays them back on piano.</p>
@@ -170,6 +171,10 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
         <button class="btn" id="exportBtn" type="button">Export for notation software (.mxl)</button>
         <span class="status" id="exportStatus">Opens in MuseScore, Finale, Sibelius, Dorico and most other notation apps.</span>
       </div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn" id="practiceBtn" type="button">Practise a part in Choir Practice</button>
+        <span class="status" id="practiceStatus">Sing your part along with the others and see how in tune and on time you are.</span>
+      </div>
     </div>
   </section>
 
@@ -218,8 +223,9 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
 // Reads a MusicXML score (plain .musicxml/.xml text, or a compressed .mxl file)
 // and turns it into timed notes that the piano can play.
 //
-//   Score.parse(xmlText) -> { title, parts, staves, notes, measures, bpm, duration }
-//     notes: [{ midi, start, dur, beat, beats, part, staff, voice, measure }]
+//   Score.parse(xmlText) -> { title, parts, staves, notes, measures, measureBeats, timeSig, bpm, duration }
+//     notes: [{ midi, start, dur, beat, beats, part, staff, voice, measure, lyric? }]
+//     measureBeats: start of every bar in quarter notes; timeSig: first time signature { beats, beatType }
 //     start/dur are in seconds, beat/beats in quarter notes.
 //   await Score.readFile(bytes) -> MusicXML text (unzips .mxl when needed)
 //   Score.merge([xml, xml, ...]) -> one MusicXML score from consecutive pages
@@ -275,6 +281,8 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
     const notes = [];
     const parts = [];
     let measureCount = 0;
+    const measureBeats = [];
+    let timeSig = null;
 
     kids(rootEl, 'part').forEach((partEl, pi) => {
       const id = partEl.getAttribute('id') || 'P' + (pi + 1);
@@ -287,6 +295,7 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
       measureCount = Math.max(measureCount, measures.length);
 
       measures.forEach((mEl, mi) => {
+        if (measureBeats[mi] == null) measureBeats[mi] = measureStart;
         let pos = 0; // in quarter notes from measure start
         let maxPos = 0;
         let lastStart = 0;
@@ -299,6 +308,7 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
             if (time) {
               const b = num(time, 'beats', NaN), bt = num(time, 'beat-type', NaN);
               if (b && bt) beatsInBar = (b * 4) / bt;
+              if (b && bt && !timeSig) timeSig = { beats: b, beatType: bt };
             }
           } else if (tag === 'backup') {
             pos -= num(el, 'duration', 0) / divisions;
@@ -342,6 +352,12 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
               continue;
             }
             const n = { midi, beat, beats: dur, part: pi, staff, voice, measure: mi + 1 };
+            const lyr = kid(el, 'lyric');
+            if (lyr) {
+              const words = kids(lyr, 'text').map((t) => t.textContent).join('').trim();
+              const syl = text(lyr, 'syllabic', 'single');
+              if (words) n.lyric = words + (syl === 'begin' || syl === 'middle' ? '-' : '');
+            }
             notes.push(n);
             if (ties.includes('start')) { open[key] = n; open[keyAny] = n; }
           }
@@ -380,6 +396,7 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
     const end = notes.reduce((m, n) => Math.max(m, n.start + n.dur), 0);
     return {
       title, parts, staves, notes, measures: measureCount,
+      measureBeats: measureBeats.map((b) => b || 0), timeSig: timeSig || { beats: 4, beatType: 4 },
       tempoMap: map, bpm: Math.round(map[0].bpm), tempoGiven: tempos.length > 0, duration: end,
     };
   }
@@ -1086,6 +1103,15 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
     ex.textContent = 'Downloaded ' + base + '.mxl. Open it in your notation app.';
+  });
+
+  // ---------- Hand the music to Choir Practice ----------
+  $('practiceBtn').addEventListener('click', () => {
+    if (!state.xml) return;
+    let ok = false;
+    try { localStorage.setItem('smm-practice-score', JSON.stringify({ xml: state.xml, name: state.score.title || 'Scanned score' })); ok = true; } catch (e) {}
+    if (ok) location.href = 'practice.html?from=photo';
+    else { $('practiceStatus').textContent = 'This score is too big to pass along directly. Export it as .mxl, then open that file in Choir Practice.'; $('practiceStatus').classList.add('err'); }
   });
 
   // ---------- Playback (full version) ----------

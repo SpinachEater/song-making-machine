@@ -1,3 +1,4 @@
 node_modules/
 tmp-mxl/
 __pycache__/
+tmp-*.png
