@@ -1,5 +1,6 @@
 // Pitch tracking and note finding on 14 realistic test singers (men, women, a child, a deep
-// bass through a phone mic, an echoey room, breathy and creaky voices, a singer drifting flat).
+// bass through a phone mic, an echoey room, breathy and creaky voices, a singer drifting flat),
+// then the extremes: low voices down to G1 and high voices up to G7.
 // Run: node test/pitch.test.js        Thresholds guard against regressions.
 const E = require('../src/engine.js');
 const V = require('./voice.js');
@@ -37,6 +38,20 @@ for (let i = 0; i < SG.LOW_SINGERS.length; i++) {
   console.log(v.label.padEnd(28), pct(r.rpa).padStart(11), pct(r.octave).padStart(13), pct(r.vr).padStart(12), `   ${(100 * nr.f).toFixed(0)}, ${nr.edits}`);
 }
 console.log('AVERAGE'.padEnd(28), pct(low.rpa).padStart(11), ''.padStart(13), ''.padStart(12), `   ${(100 * low.f).toFixed(1)}`);
+// High voices: a soprano and a coloratura up to F6, and the whistle register up to G7
+const high = { rpa: 0, octave: 0, f: 0 };
+let highWorst = 1;
+console.log('\nhigh voices'.padEnd(29), 'pitch right  octave slips  voice found   notes (F, edits)');
+for (let i = 0; i < SG.HIGH_SINGERS.length; i++) {
+  const v = SG.takeHigh(i);
+  const frames = E.trackPitch(v.samples, v.sr);
+  const r = V.scoreFrames(v, frames);
+  const nr = V.scoreNotes(v.notes, E.framesToNotes(frames, { cleanup: 'natural' }).notes);
+  high.rpa += r.rpa / SG.HIGH_SINGERS.length; high.octave += r.octave / SG.HIGH_SINGERS.length; high.f += nr.f / SG.HIGH_SINGERS.length;
+  highWorst = Math.min(highWorst, r.rpa);
+  console.log(v.label.padEnd(28), pct(r.rpa).padStart(11), pct(r.octave).padStart(13), pct(r.vr).padStart(12), `   ${(100 * nr.f).toFixed(0)}, ${nr.edits}`);
+}
+console.log('AVERAGE'.padEnd(28), pct(high.rpa).padStart(11), pct(high.octave).padStart(13), ''.padStart(12), `   ${(100 * high.f).toFixed(1)}`);
 const checks = [
   ['Pitch right on 95% of voiced frames on average', sum.rpa >= 0.95],
   ['Every singer above 85%', worst >= 0.85],
@@ -47,6 +62,10 @@ const checks = [
   ['Low voices: pitch right on 88% of voiced frames on average', low.rpa >= 0.88],
   ['Low voices: every one above 65%', lowWorst >= 0.65],
   ['Low voices: notes F-measure at least 92', low.f >= 0.92],
+  ['High voices (up to G7): pitch right on 95% of voiced frames on average', high.rpa >= 0.95],
+  ['High voices: every one above 90%', highWorst >= 0.9],
+  ['High voices: octave slips under 1%', high.octave < 0.01],
+  ['High voices: notes F-measure at least 95', high.f >= 0.95],
 ];
 for (const [label, ok] of checks) { if (!ok) fail++; console.log(`${ok ? 'PASS' : 'FAIL'} ${label}`); }
 console.log(fail ? `\n${fail} failed` : '\nAll passed');

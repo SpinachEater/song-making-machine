@@ -50,6 +50,16 @@ const LOW_SINGERS = [
   ['lowest bass, G1 to C2', twice(31, [0, 2, 4, 5, 4, 2, 0], [1, 1, 1, 1, 1, 1, 2]), { seed: 45, bpm: 90, vowels: 'o', cons: 'h', legato: 0.3, jitter: 0.01, noise: 32 }],
 ];
 
+// High voices: a soprano up to high C, a coloratura run up to F6, and the whistle register
+// (C6 to G7: nearly a pure tone), with a leap up from the chest voice, breath and echo.
+const HIGH_SINGERS = [
+  ['soprano to high C, words', P('C5 E5 G5 C6 G5 E5 C5'), { seed: 51, formants: 1.25, vowels: 'aeo', cons: 'l', bpm: 100 }],
+  ['coloratura run to F6', P('A5 C6 D6 E6 F6 E6 C6 A5').map((m) => ({ midi: m, beats: 0.75 })), { seed: 52, formants: 1.3, vowels: 'ai', cons: 'l', bpm: 110, vibrato: 0.4 }],
+  ['whistle notes up to G7', P('C6 E6 G6 C7 E7 G7 E7 C7 G6 E6 C6'), { seed: 53, bpm: 130 }, 'whistle'],
+  ['whistle, breathy, echoey', P('G6 C7 E7 G7 F#7 E7 C7'), { seed: 54, bpm: 120, breath: 0.12, noise: 30, reverb: 0.3, h2: 0.3 }, 'whistle'],
+  ['leap from chest voice to G7', P('C4 G4 C5 G5 C6 G6 C7 G7 C4'), { seed: 55, bpm: 110, gap: 0, h2: 0.4, h3: 0.2 }, 'whistle'],
+];
+
 function take(i) {
   const [label, notes, o] = SINGERS[i];
   return { label, ...V.sing(notes, o) };
@@ -59,4 +69,9 @@ function takeLow(i) {
   return { label, ...V.sing(notes, o) };
 }
 
-module.exports = { TUNES, tune, SINGERS, take, LOW_SINGERS, takeLow };
+function takeHigh(i) {
+  const [label, notes, o, kind] = HIGH_SINGERS[i];
+  return { label, ...(kind === 'whistle' ? V.whistle(notes, o) : V.sing(notes, o)) };
+}
+
+module.exports = { TUNES, tune, SINGERS, take, LOW_SINGERS, takeLow, HIGH_SINGERS, takeHigh };

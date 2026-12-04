@@ -152,6 +152,26 @@ const url = (f) => 'file://' + path.join(__dirname, '..', 'docs', f);
   check('the sheet music draws every note of it, in the bass clef', lowSheet.evs === lowSheet.drawn && lowSheet.clef === 'bass', JSON.stringify(lowSheet));
   await page.click('#tabRoll');
 
+  // The whistle register end to end (C6 up to G7, the very top of the highest voices)
+  const high = require('./singers.js').takeHigh(2);
+  const highWav = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hum-high-')), 'whistle.wav');
+  fs.writeFileSync(highWav, require('../src/tune.js').wav(high.samples, high.sr));
+  await page.setInputFiles('#fileIn', highWav);
+  await page.waitForFunction(() => /whistle/.test(window.__hum.state.source) && !window.__hum.state.busy, null, { timeout: 30000 });
+  await page.waitForTimeout(200);
+  const highRes = await page.evaluate(() => {
+    const s = window.__hum.state, pts = s.frames.filter((f) => f.midi !== null);
+    const shown = pts.filter((f) => f.midi >= s.rows.lo - 0.5 && f.midi <= s.rows.hi + 0.5).length;
+    return { notes: s.notes.map((n) => n.name).join(' '), highest: Math.max(...s.notes.map((n) => n.midi)), voiced: pts.length, shown, rows: s.rows };
+  });
+  check('whistle notes: every one found, up to G7', highRes.notes === 'C6 E6 G6 C7 E7 G7 E7 C7 G6 E6 C6' && highRes.highest === 103, highRes.notes);
+  check('the pitch view shows them all', highRes.voiced > 300 && highRes.shown >= 0.97 * highRes.voiced, JSON.stringify({ voiced: highRes.voiced, shown: highRes.shown, rows: highRes.rows }));
+  await page.click('#tabSheet');
+  await page.waitForFunction(() => { const s = window.__hum.state; return s.sheetNotes.length && /whistle/.test(s.source); }, null, { timeout: 15000 });
+  const highSheet = await page.evaluate(() => { const s = window.__hum.state; return { evs: [].concat(...s.music.measures).length, drawn: s.sheetNotes.length, clef: s.music.clef }; });
+  check('the sheet music draws every whistle note, in the treble clef', highSheet.evs === highSheet.drawn && highSheet.clef === 'treble', JSON.stringify(highSheet));
+  await page.click('#tabRoll');
+
   // Older saved names still work (Medium and Strong became Natural and Tight)
   for (const [old, now] of [['medium', 'natural'], ['strong', 'tight'], ['light', 'gentle']]) {
     await page.evaluate((old) => { localStorage.clear(); localStorage.setItem('cleanup', old); }, old);

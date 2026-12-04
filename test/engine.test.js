@@ -52,6 +52,7 @@ check('Legato (no gaps) melody', N('E4 D4 C4 D4 E4 E4 E4', 0.4, 0));
 check('Low bass hum', N('E2 G2 A2 C3', 0.5));
 check('Deepest bass notes (down to G1)', N('E2 C2 B1 A1 G1', 0.5));
 check('High soprano', N('C5 E5 G5 C6', 0.4));
+check('Whistle notes, the very top of the highest voices (up to G7)', N('C6 G6 C7 E7 G7 E7 C7', 0.4), { h2: 0.1 });
 check('Singer 35 cents sharp overall', N('G3 A3 B3 C4 D4'), { detune: 0.35 });
 check('Strong 2nd harmonic (octave trap)', N('A3 C4 E4'), { h2: 1.2 });
 check('Wide vibrato', N('D4 F4 A4'), { vibrato: 0.45 });
