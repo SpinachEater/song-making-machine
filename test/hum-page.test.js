@@ -130,6 +130,28 @@ const url = (f) => 'file://' + path.join(__dirname, '..', 'docs', f);
   const wav = require('fs').readFileSync(wavPath);
   check('Save tuned voice gives a .wav file', /\.wav$/.test(dl.suggestedFilename()) && wav.toString('ascii', 0, 4) === 'RIFF' && wav.length === 44 + 2 * tuned.n, `${dl.suggestedFilename()} ${wav.length} bytes`);
 
+  // A low, rough voice end to end (a riff down to B1, sung near the bottom of a man's range):
+  // its notes are found, the pitch view shows the whole pitch line, the sheet music draws them
+  const fs = require('fs'), os = require('os');
+  const low = require('./singers.js').takeLow(0);
+  const lowWav = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hum-low-')), 'low-riff.wav');
+  fs.writeFileSync(lowWav, require('../src/tune.js').wav(low.samples, low.sr));
+  await page.setInputFiles('#fileIn', lowWav);
+  await page.waitForFunction(() => /low-riff/.test(window.__hum.state.source) && !window.__hum.state.busy, null, { timeout: 30000 });
+  await page.waitForTimeout(200);
+  const lowRes = await page.evaluate(() => {
+    const s = window.__hum.state, pts = s.frames.filter((f) => f.midi !== null);
+    const shown = pts.filter((f) => f.midi >= s.rows.lo - 0.5 && f.midi <= s.rows.hi + 0.5).length;
+    return { notes: s.notes.map((n) => n.name).join(' '), lowest: Math.min(...s.notes.map((n) => n.midi)), voiced: pts.length, shown, rows: s.rows };
+  });
+  check('a low, rough voice: its notes are found, down to B1', lowRes.notes.split(' ').length >= 12 && lowRes.lowest === 35, lowRes.notes);
+  check('the pitch view shows the whole pitch line', lowRes.voiced > 300 && lowRes.shown >= 0.97 * lowRes.voiced, JSON.stringify({ voiced: lowRes.voiced, shown: lowRes.shown, rows: lowRes.rows }));
+  await page.click('#tabSheet');
+  await page.waitForFunction(() => { const s = window.__hum.state; return s.sheetNotes.length && /low-riff/.test(s.source); }, null, { timeout: 15000 });
+  const lowSheet = await page.evaluate(() => { const s = window.__hum.state; return { evs: [].concat(...s.music.measures).length, drawn: s.sheetNotes.length, clef: s.music.clef }; });
+  check('the sheet music draws every note of it, in the bass clef', lowSheet.evs === lowSheet.drawn && lowSheet.clef === 'bass', JSON.stringify(lowSheet));
+  await page.click('#tabRoll');
+
   // Older saved names still work (Medium and Strong became Natural and Tight)
   for (const [old, now] of [['medium', 'natural'], ['strong', 'tight'], ['light', 'gentle']]) {
     await page.evaluate((old) => { localStorage.clear(); localStorage.setItem('cleanup', old); }, old);

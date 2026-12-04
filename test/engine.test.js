@@ -50,6 +50,7 @@ check('C major scale, male range', N('C3 D3 E3 F3 G3 A3 B3 C4'));
 check('Twinkle, female range', N('C4 C4 G4 G4 A4 A4 G4'));
 check('Legato (no gaps) melody', N('E4 D4 C4 D4 E4 E4 E4', 0.4, 0));
 check('Low bass hum', N('E2 G2 A2 C3', 0.5));
+check('Deepest bass notes (down to G1)', N('E2 C2 B1 A1 G1', 0.5));
 check('High soprano', N('C5 E5 G5 C6', 0.4));
 check('Singer 35 cents sharp overall', N('G3 A3 B3 C4 D4'), { detune: 0.35 });
 check('Strong 2nd harmonic (octave trap)', N('A3 C4 E4'), { h2: 1.2 });

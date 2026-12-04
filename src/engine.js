@@ -176,7 +176,7 @@
   // Returns {total, run(from, to), finish(), frames}; frames are {t, rms, midi|null, conf, vp}.
   function pitchTracker(samples, sr, opts) {
     opts = opts || {};
-    const minF = opts.minF || 65;   // ~C2
+    const minF = opts.minF || 45;   // ~F#1, below the lowest notes of a choir bass
     const maxF = opts.maxF || 1100; // ~C#6
     const hop = Math.round(sr * 0.01);
     const win = Math.round(sr * 0.03);
@@ -199,12 +199,15 @@
       rms[k] = Math.sqrt(e / win);
     }
     const gate = loudnessGate(rms);
+    // How close each frame is to the loudest the voice gets around it (see rough voices below)
+    const near = nearPeak(rms, 15, 8, 16);
     const K = 6; // candidates kept per frame
     const cTau = new Float32Array(nF * K), cP = new Float32Array(nF * K), cVal = new Float32Array(nF * K);
     const cN = new Uint8Array(nF);
     const tmpT = new Float32Array(32), tmpP = new Float32Array(32), tmpV = new Float32Array(32);
     const b = opts.beta || 11.3; // Beta(2, 11.3): thresholds around 0.15
     const guard = opts.octaveGuard === undefined ? [2, 0.02] : opts.octaveGuard;
+    const rough = opts.roughVoices !== false;
     // Frames overlap by two thirds, so the products x[i] * x[i + tau] are shared: for each lag,
     // one running sum over the whole chunk gives every frame's correlation by subtraction
     // (three times less work than frame by frame). Then d(tau) = E(0) + E(tau) - 2 r(tau).
@@ -264,13 +267,25 @@
         // keep the K most likely
         const order = Array.from({ length: n }, (_, i) => i).sort((x, y) => tmpP[y] - tmpP[x]).slice(0, K);
         n = order.length;
+        let psum = 0, dmin = 1;
         for (let j = 0; j < n; j++) {
           const i = order[j];
           cTau[k * K + j] = scale * tmpT[i]; // full-rate period
           cP[k * K + j] = tmpP[i] * gate[k];
           cVal[k * K + j] = tmpV[i];
+          psum += cP[k * K + j];
+          if (tmpV[i] < dmin) dmin = tmpV[i];
         }
         cN[k] = n;
+        // Rough voices (a low voice near the bottom of its range, a creaky or breathy one) repeat
+        // less exactly, so their dips are shallower and the odds above call them unsure. Sound
+        // that still clearly repeats (deepest dip 0.25 or less, fading out by 0.65) and is near
+        // the loudest the voice gets around it counts as voice: its odds are raised to that.
+        if (rough && n && psum > 0) {
+          const x = (0.65 - dmin) / 0.4;
+          const want = (x <= 0 ? 0 : x >= 1 ? 1 : x) * gate[k] * near[k];
+          if (want > psum) for (let j = 0; j < n; j++) cP[k * K + j] *= want / psum;
+        }
       }
     }
     const frames = new Array(nF);
@@ -322,6 +337,20 @@
       g[i] = x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
     }
     return g;
+  }
+
+  // 1 for frames within `full` dB of the loudest frame up to `span` frames either side, 0 for
+  // frames `none` dB or more below it, in between in proportion.
+  function nearPeak(rms, span, full, none) {
+    const n = rms.length, out = new Float32Array(n);
+    const db = Array.from(rms, (r) => 20 * Math.log10(r + 1e-9));
+    for (let k = 0; k < n; k++) {
+      let mx = -Infinity;
+      for (let j = Math.max(0, k - span); j <= Math.min(n - 1, k + span); j++) if (db[j] > mx) mx = db[j];
+      const x = (db[k] - mx + none) / (none - full);
+      out[k] = x <= 0 ? 0 : x >= 1 ? 1 : x;
+    }
+    return out;
   }
 
   // Viterbi path over each frame's candidates plus a "no pitch" state. Costs (in nats):
