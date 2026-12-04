@@ -605,7 +605,7 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
     // Enough sound for the lowest notes the detector follows (about 50 ms; more on 96 kHz devices)
     an.fftSize = Math.min(32768, Math.pow(2, Math.ceil(Math.log2(det.need))));
     src.connect(an);
-    mic = { stream, src, an, buf: new Float32Array(an.fftSize), det, noise: 0.002, last: [] };
+    mic = { stream, src, an, buf: new Float32Array(an.fftSize), det, last: [] };
     return mic;
   }
   function closeMic() {
@@ -618,10 +618,10 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
     const s = state.session;
     if (!s || !mic) return;
     mic.an.getFloatTimeDomainData(mic.buf);
-    const r = mic.det.detect(mic.buf);
-    // A slowly adapting noise floor, so room noise is not taken for singing
-    if (r.rms < mic.noise) mic.noise = Math.max(0.0005, r.rms); else mic.noise += (r.rms - mic.noise) * 0.002;
-    const voiced = r.midi != null && r.rms > Math.max(0.004, mic.noise * 3) && r.midi > 29 && r.midi < 106; // F#1 to A7
+    // The detector tells singing from room noise itself (its own noise floor, which never rises
+    // into the voice: a floor that crept up during a long held phrase used to cut the voice off)
+    const r = mic.det.detect(mic.buf, ac.currentTime);
+    const voiced = r.midi != null && r.rms > 0.001 && r.midi > 29 && r.midi < 106; // F#1 to A7
     const when = ac.currentTime - (mic.det.need / 2) / ac.sampleRate - latency();
     const at = positionAt(when);
     if (!at) return;
@@ -786,7 +786,10 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
     updateSpeedText(k);
     pump();
     s.timers.push(setInterval(pump, 200));
-    if (withMic) s.timers.push(setInterval(() => { listenOnce(); }, 12), setInterval(() => scoreDue(false), 100));
+    if (withMic) {
+      mic.det.reset(); // a new take: the pitch line starts afresh
+      s.timers.push(setInterval(() => { listenOnce(); }, 12), setInterval(() => scoreDue(false), 100));
+    }
     state.latest = fromBeat != null ? state.latest : new Map();
     $('stopBtn').disabled = false;
     $('singBtn').disabled = $('listenBtn').disabled = true;

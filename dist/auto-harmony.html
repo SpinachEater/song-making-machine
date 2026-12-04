@@ -321,28 +321,6 @@ body.is-pro .pro-tag { display: none; }
     }
   }
 
-  // YIN pitch estimate for one frame. Returns {f, conf} (f = 0 when unvoiced).
-  function yinFrame(buf, offset, win, minTau, maxTau, d, threshold) {
-    cmndf(buf, offset, win, maxTau, d);
-    let tau = -1;
-    for (let t = minTau; t <= maxTau; t++) {
-      if (d[t] < threshold) {
-        while (t + 1 <= maxTau && d[t + 1] < d[t]) t++;
-        tau = t;
-        break;
-      }
-    }
-    if (tau < 0) return { f: 0, conf: 0 };
-    let better = tau;
-    if (tau > 1 && tau < maxTau) {
-      const a = d[tau - 1], b = d[tau], c = d[tau + 1];
-      const den = a + c - 2 * b;
-      if (den !== 0) better = tau + (a - c) / (2 * den);
-    }
-    // f is in cycles per sample; the caller multiplies by the sample rate
-    return { f: 1 / better, conf: 1 - d[tau] };
-  }
-
   // Probabilistic YIN (pYIN, Mauch and Dixon 2014). Plain YIN takes the first dip of d below
   // one fixed threshold, which sends it an octave up whenever the second harmonic is strong
   // (an "ee" or "oo" sung low, or a phone mic that loses the lowest frequencies). pYIN tries
@@ -1133,46 +1111,140 @@ body.is-pro .pro-tag { display: none; }
     return { frames, notes: res.notes, tuningCents: res.tuningCents, driftCents: res.driftCents, key: res.key };
   }
 
-  // Live pitch of the latest bit of microphone sound (Choir Practice). The same YIN search
-  // and refinement as above, on one frame at the end of the buffer. Same range as the
-  // tracker: the lowest bass notes (F#1) up to the whistle notes of the highest voices (G7).
-  //   const det = liveDetector(sampleRate); det.need = samples it reads; det.detect(buf) -> {midi|null, rms, conf}
+  // Live pitch of the latest bit of microphone sound (Choir Practice), found the same way as
+  // in recordings (pitchTracker above), as far as a live stream allows:
+  //  - pYIN candidates with the octave guard, on a half-rate copy; high voices (above 500 Hz)
+  //    are searched again at full rate
+  //  - the loudness gate and the rough-voices rule, judged from the sound so far (a noise floor
+  //    that learns as it goes, and the loudest of the last 150 ms)
+  //  - the best path, run forwards only: each call extends it by one step and answers with
+  //    where it is now, so one odd frame cannot throw the pitch an octave or drop the voice
+  // Same range as the tracker: the lowest bass notes (F#1) up to the whistle notes (G7).
+  //   const det = liveDetector(sampleRate); det.need = samples it reads
+  //   det.detect(buf, now) -> {midi|null, rms, conf}; now = seconds (default: 12 ms per call)
+  //   det.reset() starts afresh (forgets the path and the noise floor)
   function liveDetector(sr, opts) {
     opts = opts || {};
     const minF = opts.minF || 45, maxF = opts.maxF || 3500;
-    const threshold = opts.threshold || 0.15;
     const f = sr >= 32000 ? 2 : 1; // search at half rate when the rate is high: 4x less work
     const sr2 = sr / f;
     const win = Math.round(sr2 * (opts.winSec || 0.025));
     const minTau = Math.max(2, Math.floor(sr2 / maxF)), maxTau = Math.ceil(sr2 / minF);
     const need = (win + maxTau + 2) * f;
-    const d = new Float32Array(maxTau + 2);
+    const d = new Float32Array(maxTau + 3);
     const half = new Float32Array(win + maxTau + 2);
     const fullWin = win * f;
-    // Very high notes are checked again at full rate: at half rate their period is only a few
-    // samples, the dip can miss the threshold, and the search lands an octave down (so any
-    // pitch found above 700 Hz is checked; the true one could be 1400 Hz or more).
-    const highBelow = Math.round(sr / 700), fullMin = Math.max(2, Math.floor(sr / maxF));
-    const dFull = new Float32Array(Math.ceil(1.25 * highBelow) + 6);
+    const fullMin = Math.max(2, Math.floor(sr / maxF));
+    const highBelow = sr / 500; // full-rate periods shorter than this are searched again at full rate
+    const fullLim = Math.ceil(2.6 * highBelow) + 2;
+    const dFull = new Float32Array(fullLim + 3);
+    const b = opts.beta || 11.3;
+    const guard = opts.octaveGuard === undefined ? [2, 0.02] : opts.octaveGuard;
+    const rough = opts.roughVoices !== false;
+    const K = 6;
+    const tmpT = new Float32Array(32), tmpP = new Float32Array(32), tmpV = new Float32Array(32);
+    // best path costs, as in bestPath (per step: a call every 12 ms is close to its 10 ms frames)
+    const JUMP = 1.0, SWITCH = 4.0, MEM = 0.25, MEMT = 0.3, FREE = 0.25, EPS = 1e-4;
+    let prev, prevU, started, uMidi, uSince, lastT, floorDb, peakDb, hist;
+    function reset() {
+      prev = []; prevU = 0; started = false; uMidi = NaN; uSince = Infinity;
+      lastT = null; floorDb = Infinity; peakDb = -Infinity; hist = [];
+    }
+    reset();
+
+    // This frame's candidates: [{tau (full-rate period), midi, p, val}], most likely first
+    function candidates(buf, off) {
+      let n, scale = f;
+      if (f === 2) {
+        halfRate(buf, off, half.length, half);
+        cmndf(half, 0, win, maxTau + 1, d);
+      } else cmndf(buf, off, win, maxTau + 1, d);
+      n = pyinDips(d, minTau, maxTau, b, tmpT, tmpP, tmpV, 32, guard);
+      let top = -1;
+      for (let i = 0; i < n; i++) if (top < 0 || tmpP[i] > tmpP[top]) top = i;
+      if (f === 2 && top >= 0 && 2 * tmpT[top] < highBelow) {
+        const lim = Math.min(fullLim, Math.ceil(2 * tmpT[top] * 2.6) + 2);
+        cmndf(buf, off, fullWin, lim + 1, dFull);
+        n = pyinDips(dFull, fullMin, lim, b, tmpT, tmpP, tmpV, 32, guard);
+        scale = 1;
+      }
+      const out = [];
+      for (let i = 0; i < n; i++) out.push({ tau: scale * tmpT[i], midi: freqToMidi(sr / (scale * tmpT[i])), p: tmpP[i], val: tmpV[i] });
+      return out.sort((x, y) => y.p - x.p).slice(0, K);
+    }
+
+    // One step of the best path; returns the candidate it is on now (null = no pitch)
+    function step(cands, dt) {
+      let vsum = 0;
+      for (const c of cands) vsum += c.p;
+      let bu = 0, fu = -1;
+      if (started) {
+        bu = prevU;
+        for (let i = 0; i < prev.length; i++) { const c = prev[i].cost + SWITCH; if (c < bu) { bu = c; fu = i; } }
+      }
+      const curU = bu - Math.log(Math.max(EPS, 1 - Math.min(1, vsum)));
+      const memOn = uSince < MEMT && !isNaN(uMidi);
+      for (const c of cands) {
+        let best = SWITCH * 0.5;
+        if (started) {
+          best = prevU + SWITCH + (memOn ? MEM * Math.min(12, Math.abs(c.midi - uMidi)) * (1 - uSince / MEMT) : 0);
+          for (const q of prev) { const x = q.cost + JUMP * Math.max(0, Math.abs(c.midi - q.midi) - FREE); if (x < best) best = x; }
+        }
+        c.cost = best - Math.log(Math.max(EPS, c.p));
+      }
+      // memory of the pitch before a break follows the best way into "no pitch"
+      if (started) {
+        if (fu >= 0) { uMidi = prev[fu].midi; uSince = dt; } else uSince += dt;
+      }
+      let mn = curU;
+      for (const c of cands) if (c.cost < mn) mn = c.cost;
+      for (const c of cands) c.cost -= mn;
+      prev = cands; prevU = curU - mn; started = true;
+      let pick = null, bc = prevU;
+      for (const c of cands) if (c.cost < bc) { bc = c.cost; pick = c; }
+      return pick;
+    }
+
     return {
       need,
-      detect(buf) {
+      reset,
+      detect(buf, now) {
         const off = buf.length - need;
         if (off < 0) return { midi: null, rms: 0, conf: 0 };
+        const t = now !== undefined ? now : lastT === null ? 0 : lastT + 0.012;
+        const dt = lastT === null ? 0.012 : Math.min(1, Math.max(0.001, t - lastT));
+        lastT = t;
         let e = 0;
         for (let i = 0; i < fullWin; i++) { const x = buf[off + i]; e += x * x; }
         const rms = Math.sqrt(e / fullWin);
-        if (rms < 1e-4) return { midi: null, rms, conf: 0 };
-        const r = f === 2 ? yinFrame(halfRate(buf, off, half.length, half), 0, win, minTau, maxTau, d, threshold)
-          : yinFrame(buf, off, win, minTau, maxTau, d, threshold);
-        if (!(r.f > 0)) return { midi: null, rms, conf: 0 };
-        let t0 = f / r.f; // period at full rate
-        if (f === 2 && t0 < highBelow) {
-          const r2 = yinFrame(buf, off, fullWin, fullMin, Math.min(dFull.length - 2, Math.ceil(t0 * 1.25) + 2), dFull, threshold);
-          if (r2.f > 0) t0 = 1 / r2.f;
+        const db = 20 * Math.log10(rms + 1e-9);
+        // Loudness gate: the noise floor drops at once and creeps up 1 dB a second, and is never
+        // above 25 dB below the loudest lately (which lets go 3 dB a second)
+        floorDb = db < floorDb ? db : floorDb + Math.min(db - floorDb, dt);
+        peakDb = Math.max(db, peakDb - 3 * dt);
+        const lo = Math.max(Math.min(floorDb, peakDb - 25) + 3, -80), gx = (db - lo) / 9;
+        const gate = gx <= 0 ? 0 : gx >= 1 ? 1 : gx * gx * (3 - 2 * gx);
+        // How close this is to the loudest of the last 150 ms (rough voices, below)
+        hist.push(t, db);
+        while (hist.length > 2 && hist[0] < t - 0.15) hist.splice(0, 2);
+        let mx = db;
+        for (let i = 1; i < hist.length; i += 2) if (hist[i] > mx) mx = hist[i];
+        const nx = (db - mx + 16) / 8, near = nx <= 0 ? 0 : nx >= 1 ? 1 : nx;
+
+        const cands = rms < 1e-4 || gate <= 0 ? [] : candidates(buf, off);
+        let psum = 0, dmin = 1;
+        for (const c of cands) { c.p *= gate; psum += c.p; if (c.val < dmin) dmin = c.val; }
+        // Rough voices: sound that still clearly repeats and is near the loudest lately counts as voice
+        if (rough && cands.length && psum > 0) {
+          const x = (0.65 - dmin) / 0.4;
+          const want = (x <= 0 ? 0 : x >= 1 ? 1 : x) * gate * near;
+          if (want > psum) for (const c of cands) c.p *= want / psum;
         }
+        const pick = step(cands, dt);
+        if (!pick) return { midi: null, rms, conf: 0 };
+        const t0 = pick.tau;
         const period = refinePeriod(buf, off, fullWin, Math.max(2, Math.floor(t0) - 2 * f), Math.ceil(t0) + 2 * f);
-        return { midi: freqToMidi(sr / period), rms, conf: r.conf };
+        return { midi: freqToMidi(sr / period), rms, conf: 1 - pick.val };
       },
     };
   }
