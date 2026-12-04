@@ -99,6 +99,14 @@
       if (span > len) events.push({ idx: -1, rest: true, units: span - len });
     });
 
+    const measures = layout(events, barUnits, key);
+    return { measures, key, clef, bpm: Math.round(30 / u), timeSig, barUnits, eighth: u };
+  }
+
+  // Fills bars with events ({idx, midi, units} or {rest: true, units}), splitting notes
+  // across barlines with ties, then spells each note in the key with bar-long accidentals.
+  // Shared by the hummed tune and by the generated harmony parts.
+  function layout(events, barUnits, key) {
     // Fill bars, splitting across barlines with ties
     const measures = [];
     let bar = [], used = 0;
@@ -141,7 +149,7 @@
         carried[slot] = s.acc;
       }
     }
-    return { measures, key, clef, bpm: Math.round(30 / u), timeSig, barUnits, eighth: u };
+    return measures;
   }
 
   // Split a length (in eighths) into written durations, longest first, but keep
@@ -164,7 +172,7 @@
     return out.concat(piecesFor(r, pos));
   }
 
-  const api = { transcribe, estimateEighth, chooseKey, spell, KEYS };
+  const api = { transcribe, layout, estimateEighth, chooseKey, spell, keySigAcc, piecesFor, KEYS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Notation = api;
 })(typeof window !== 'undefined' ? window : globalThis);

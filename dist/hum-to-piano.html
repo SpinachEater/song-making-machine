@@ -132,6 +132,7 @@ details ul { padding-left: 1.2em; margin: 8px 0 0; }
   <header>
     <nav class="modules" aria-label="Modules">
       <a href="index.html" aria-current="page">Hum to Piano</a>
+      <a href="harmony.html">Auto Harmony</a>
       <a href="photo.html">Photo to Sheet Music</a>
       <a href="practice.html">Choir Practice</a>
     </nav>
@@ -710,6 +711,14 @@ details ul { padding-left: 1.2em; margin: 8px 0 0; }
       if (span > len) events.push({ idx: -1, rest: true, units: span - len });
     });
 
+    const measures = layout(events, barUnits, key);
+    return { measures, key, clef, bpm: Math.round(30 / u), timeSig, barUnits, eighth: u };
+  }
+
+  // Fills bars with events ({idx, midi, units} or {rest: true, units}), splitting notes
+  // across barlines with ties, then spells each note in the key with bar-long accidentals.
+  // Shared by the hummed tune and by the generated harmony parts.
+  function layout(events, barUnits, key) {
     // Fill bars, splitting across barlines with ties
     const measures = [];
     let bar = [], used = 0;
@@ -752,7 +761,7 @@ details ul { padding-left: 1.2em; margin: 8px 0 0; }
         carried[slot] = s.acc;
       }
     }
-    return { measures, key, clef, bpm: Math.round(30 / u), timeSig, barUnits, eighth: u };
+    return measures;
   }
 
   // Split a length (in eighths) into written durations, longest first, but keep
@@ -775,7 +784,7 @@ details ul { padding-left: 1.2em; margin: 8px 0 0; }
     return out.concat(piecesFor(r, pos));
   }
 
-  const api = { transcribe, estimateEighth, chooseKey, spell, KEYS };
+  const api = { transcribe, layout, estimateEighth, chooseKey, spell, keySigAcc, piecesFor, KEYS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Notation = api;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -866,6 +875,81 @@ details ul { padding-left: 1.2em; margin: 8px 0 0; }
     ].join('\n');
   }
 
+
+  // ---- Several parts (for generated harmony) ----
+  const CLEFS = {
+    treble: '<sign>G</sign><line>2</line>',
+    treble8: '<sign>G</sign><line>2</line><clef-octave-change>-1</clef-octave-change>', // tenor: sounds an octave lower
+    bass: '<sign>F</sign><line>4</line>',
+  };
+  function harmonyXml(ch) {
+    return `      <harmony><root><root-step>${ch.step}</root-step>${ch.alter ? `<root-alter>${ch.alter}</root-alter>` : ''}</root>` +
+      `<kind text="${ch.kind === 'minor' ? 'm' : ''}">${ch.kind}</kind></harmony>`;
+  }
+  // score: { title, key, timeSig, bpm, barUnits, parts: [{ name, clef, measures }], chords: [{ bar, at, step, alter, kind }] }
+  // Measures come from Notation.layout. Chord symbols are written above the first part.
+  function toScoreXML(score, opts) {
+    opts = opts || {};
+    const [beats, beatType] = score.timeSig.split('/');
+    const nBars = Math.max(...score.parts.map((p) => p.measures.length));
+    const restBar = [{ rest: true, units: score.barUnits, duration: 'w' }];
+    const partsXml = score.parts.map((part, pi) => {
+      const out = [`  <part id="P${pi + 1}">`];
+      for (let i = 0; i < nBars; i++) {
+        const m = part.measures[i] || restBar;
+        out.push(`    <measure number="${i + 1}">`);
+        if (i === 0) {
+          out.push(
+            '      <attributes>',
+            '        <divisions>2</divisions>',
+            `        <key><fifths>${score.key.acc}</fifths><mode>${score.mode || 'major'}</mode></key>`,
+            `        <time><beats>${beats}</beats><beat-type>${beatType}</beat-type></time>`,
+            `        <clef>${CLEFS[part.clef] || CLEFS.treble}</clef>`,
+            '      </attributes>'
+          );
+          if (pi === 0) out.push('      <direction placement="above"><direction-type><metronome>' +
+            `<beat-unit>quarter</beat-unit><per-minute>${score.bpm}</per-minute></metronome></direction-type>` +
+            `<sound tempo="${score.bpm}"/></direction>`);
+        }
+        const chords = pi === 0 ? (score.chords || []).filter((c) => c.bar === i).sort((a, b) => a.at - b.at) : [];
+        const placed = new Set();
+        const wholeBarRest = m.length === 1 && m[0].rest && m[0].units === score.barUnits;
+        let pos = 0;
+        for (const el of m) {
+          chords.forEach((c, k) => { if (!placed.has(k) && c.at <= pos) { out.push(harmonyXml(c)); placed.add(k); } });
+          out.push(noteXml(el, score.barUnits, wholeBarRest));
+          pos += el.units;
+        }
+        // a chord that changes in the middle of a held note: step back to its place, write it, step forward again
+        chords.forEach((c, k) => {
+          if (placed.has(k)) return;
+          const back = score.barUnits - c.at;
+          out.push(`      <backup><duration>${back}</duration></backup>`, harmonyXml(c), `      <forward><duration>${back}</duration></forward>`);
+        });
+        if (i === nBars - 1) out.push('      <barline location="right"><bar-style>light-heavy</bar-style></barline>');
+        out.push('    </measure>');
+      }
+      out.push('  </part>');
+      return out.join('\n');
+    });
+    return [
+      '<?xml version="1.0" encoding="UTF-8" standalone="no"?>',
+      '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">',
+      '<score-partwise version="4.0">',
+      `  <work><work-title>${esc(score.title || 'My song')}</work-title></work>`,
+      '  <identification><encoding><software>Song Making Machine</software>' +
+        `<encoding-date>${(opts.date || new Date()).toISOString().slice(0, 10)}</encoding-date></encoding></identification>`,
+      '  <part-list>',
+      ...score.parts.map((p, i) => `    <score-part id="P${i + 1}"><part-name>${esc(p.name)}</part-name>` +
+        `<score-instrument id="P${i + 1}-I1"><instrument-name>${i === 0 ? 'Voice' : 'Choir Aahs'}</instrument-name></score-instrument>` +
+        `<midi-instrument id="P${i + 1}-I1"><midi-channel>${i + 1}</midi-channel><midi-program>${i === 0 ? 1 : 53}</midi-program></midi-instrument></score-part>`),
+      '  </part-list>',
+      ...partsXml,
+      '</score-partwise>',
+      '',
+    ].join('\n');
+  }
+
   // ---- Minimal ZIP writer (stored, no compression) ----
   const CRC_TABLE = (() => {
     const t = new Uint32Array(256);
@@ -940,7 +1024,7 @@ details ul { padding-left: 1.2em; margin: 8px 0 0; }
     ]);
   }
 
-  const api = { toMusicXML, toMXL, xmlToMXL, zip, crc32 };
+  const api = { toMusicXML, toScoreXML, toMXL, xmlToMXL, zip, crc32 };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MusicXML = api;
 })(typeof window !== 'undefined' ? window : globalThis);

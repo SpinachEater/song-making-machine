@@ -1,0 +1,2330 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+</head>
+<body>
+<title>Auto Harmony</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@500;700&display=swap">
+<style>
+/* Layout: one working column. 1) sing a melody, 2) see the chords and harmony parts, 3) listen with a mixer, 4) export or practise a part. */
+:root {
+  --bg: #f3f4f7;
+  --surface: #ffffff;
+  --ink: #1a1f2e;
+  --muted: #5d6478;
+  --line: #dde0e8;
+  --key-black: #eceef3;
+  --accent: #2f55d4;
+  --accent-ink: #ffffff;
+  --rec: #d23a3a;
+  --track: #9aa3bb;
+  --ok: #1f8a5b;
+  --warn: #b26a00;
+  --f-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --f-body: "Instrument Sans", "Segoe UI", system-ui, sans-serif;
+  --f-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #11141c; --surface: #191d28; --ink: #e8eaf1; --muted: #9aa1b5; --line: #2a3040;
+    --key-black: #151923; --accent: #7d9bff; --accent-ink: #0d1020; --rec: #ff6b6b; --track: #5c6684;
+    --ok: #4cc690; --warn: #f0a640; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #11141c; --surface: #191d28; --ink: #e8eaf1; --muted: #9aa1b5; --line: #2a3040;
+  --key-black: #151923; --accent: #7d9bff; --accent-ink: #0d1020; --rec: #ff6b6b; --track: #5c6684;
+  --ok: #4cc690; --warn: #f0a640; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 16px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 24px 48px;
+}
+main { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+nav.modules { display: flex; gap: 6px; flex-wrap: wrap; font-size: 0.9rem; margin-bottom: 10px; }
+nav.modules a { color: var(--muted); text-decoration: none; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); }
+nav.modules a[aria-current="page"] { color: var(--ink); background: var(--surface); font-weight: 600; }
+nav.modules a:hover { border-color: var(--accent); }
+header h1 { font-family: var(--f-display); font-weight: 800; font-size: clamp(2rem, 6vw, 2.8rem); line-height: 1.05; margin: 0; letter-spacing: -0.02em; text-wrap: balance; }
+header p { margin: 8px 0 0; color: var(--muted); max-width: 60ch; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 20px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.rec-row { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+.rec-btn { position: relative; width: 96px; height: 96px; border-radius: 50%; border: none; background: var(--rec); color: #fff; cursor: pointer; flex: none; display: grid; place-items: center; font: 600 0.9rem var(--f-body); }
+.rec-btn:focus-visible, button:focus-visible, label.btn:focus-within { outline: 3px solid var(--accent); outline-offset: 3px; }
+.rec-btn svg.ring { position: absolute; inset: -6px; width: 108px; height: 108px; transform: rotate(-90deg); pointer-events: none; }
+.rec-btn svg.ring circle { fill: none; stroke: var(--rec); stroke-width: 4; stroke-linecap: round; opacity: 0.35; }
+.rec-btn.live { animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { transform: scale(0.96); } }
+@media (prefers-reduced-motion: reduce) { .rec-btn.live { animation: none; } }
+.rec-info { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 6px; }
+.rec-info strong { font-family: var(--f-display); font-weight: 600; font-size: 1.25rem; }
+.status { color: var(--muted); font-size: 0.95rem; }
+.status.err { color: var(--rec); }
+.meter { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+.meter i { display: block; height: 100%; width: 0; background: var(--ok); transition: width 60ms linear; }
+.alt { display: flex; gap: 10px; flex-wrap: wrap; }
+.plan { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-top: 14px; border-top: 1px solid var(--line); }
+.plan-badge { font: 700 0.72rem var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--line); color: var(--muted); }
+.plan-badge.pro { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.plan-text { flex: 1; min-width: 180px; font-size: 0.92rem; }
+.plan-note { flex-basis: 100%; color: var(--muted); font-size: 0.8rem; }
+.progress { height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
+.progress i { display: block; height: 100%; width: 0; background: var(--accent); }
+.btn { appearance: none; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: 500 0.95rem var(--f-body); padding: 9px 14px; border-radius: 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+.btn:disabled { opacity: 0.5; cursor: default; }
+label.btn input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.result-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.result-head h2 { font-family: var(--f-display); font-weight: 600; font-size: 1.3rem; margin: 0; }
+.tag { font: 500 0.8rem var(--f-mono); color: var(--muted); }
+.tag.sample { color: var(--warn); }
+.roll-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
+#rollSpacer { height: 260px; }
+canvas#roll { display: block; position: sticky; left: 0; width: 100%; height: 260px; }
+.notes { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0; padding: 0; max-height: 236px; overflow-y: auto; }
+.note { border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px 5px; display: flex; flex-direction: column; align-items: center; min-width: 52px; cursor: pointer; background: var(--surface); color: var(--ink); font: inherit; }
+.note b { font: 700 1.05rem var(--f-mono); }
+.note small { font: 500 0.7rem var(--f-mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.note.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.note.on small { color: var(--accent-ink); }
+.controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.toggle { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 0.92rem; cursor: pointer; margin-left: auto; }
+.toggle input { width: 18px; height: 18px; accent-color: var(--accent); }
+.empty { color: var(--muted); }
+details { color: var(--muted); font-size: 0.95rem; }
+details summary { cursor: pointer; color: var(--ink); font-weight: 500; }
+details ul { padding-left: 1.2em; margin: 8px 0 0; }
+.tabs { display: inline-flex; gap: 4px; padding: 4px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; align-self: flex-start; }
+.tab { appearance: none; border: none; background: transparent; color: var(--muted); font: 600 0.92rem var(--f-body); padding: 7px 14px; border-radius: 9px; cursor: pointer; }
+.tab[aria-selected="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,0.12); }
+.cleanup { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cleanup .lbl { font-weight: 600; font-size: 0.92rem; }
+.cleanup .hint { color: var(--muted); font-size: 0.85rem; flex-basis: 100%; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.seg button { appearance: none; border: none; border-left: 1px solid var(--line); background: var(--surface); color: var(--ink); font: 500 0.88rem var(--f-body); padding: 6px 12px; cursor: pointer; }
+.seg button:first-child { border-left: none; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.view { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.sheet-wrap { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); overflow: auto; max-height: 70vh; padding: 4px 0; }
+#sheet { min-height: 140px; }
+#sheet svg { display: block; }
+[hidden] { display: none !important; }
+#sheet svg path:not([fill="none"]), #sheet svg rect:not([fill="none"]) { fill: var(--ink); }
+#sheet svg [stroke]:not([stroke="none"]) { stroke: var(--ink); }
+#sheet svg text { fill: var(--ink); }
+#sheet svg .vf-stavenote { cursor: pointer; }
+#sheet svg .vf-stavenote.on path:not([fill="none"]), #sheet svg .vf-stavenote.on rect:not([fill="none"]) { fill: var(--accent); }
+#sheet svg .vf-stavenote.on [stroke]:not([stroke="none"]) { stroke: var(--accent); }
+#sheet .msg { color: var(--muted); padding: 16px; }
+.sheet-bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-size: 0.9rem; color: var(--muted); }
+.export-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.export-row .status { flex: 1; min-width: 200px; }
+.sheet-bar .facts { font: 500 0.85rem var(--f-mono); color: var(--ink); }
+.sheet-bar label { display: inline-flex; gap: 6px; align-items: center; margin-left: auto; }
+.sheet-bar select { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; }
+.legend { display: flex; gap: 16px; font-size: 0.8rem; color: var(--muted); flex-wrap: wrap; }
+.legend span::before { content: ""; display: inline-block; width: 14px; height: 6px; border-radius: 3px; margin-right: 6px; vertical-align: middle; background: var(--accent); }
+.legend span.trk::before { background: var(--ink); opacity: 0.45; height: 2px; }
+main { max-width: 860px; }
+.pro-tag { font: 700 0.62rem var(--f-mono); letter-spacing: 0.06em; padding: 1px 5px; border-radius: 4px; background: var(--accent); color: var(--accent-ink); margin-left: 6px; vertical-align: 1px; }
+body.is-pro .pro-tag { display: none; }
+.settings { display: grid; grid-template-columns: max-content 1fr; gap: 10px 14px; align-items: center; }
+.settings .lbl { font-weight: 600; font-size: 0.92rem; }
+@media (max-width: 560px) { .settings { grid-template-columns: 1fr; gap: 4px; } .settings .seg { margin-bottom: 8px; } }
+.seg { flex-wrap: wrap; justify-self: start; }
+.facts-row { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: baseline; }
+.facts-row .facts { font: 500 0.9rem var(--f-mono); }
+.chords { display: flex; gap: 6px; flex-wrap: wrap; }
+.chord { appearance: none; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 10px; padding: 5px 10px 4px; cursor: pointer; display: flex; flex-direction: column; align-items: center; min-width: 54px; font: inherit; }
+.chord b { font: 700 1.05rem var(--f-display); }
+.chord small { font: 500 0.66rem var(--f-mono); color: var(--muted); }
+.chord.locked { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.chord.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.chord.on small { color: var(--accent-ink); }
+.chord.sel { outline: 3px solid var(--accent); outline-offset: 2px; }
+.chord-menu { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 10px; border: 1px dashed var(--line); border-radius: 10px; }
+.chord-menu .lbl { font-size: 0.9rem; color: var(--muted); margin-right: 4px; }
+.chord-menu .btn { padding: 5px 10px; }
+.chord-menu .btn.cur { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.mixer { display: flex; flex-direction: column; gap: 6px; }
+.mix-row { display: grid; grid-template-columns: 20px minmax(110px, 1fr) auto minmax(90px, 2fr) auto; gap: 10px; align-items: center; font-size: 0.92rem; }
+.mix-row .dot { width: 14px; height: 14px; border-radius: 4px; }
+.mix-row input[type="range"] { width: 100%; accent-color: var(--accent); }
+.mix-row select { font: inherit; font-size: 0.85rem; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 3px 6px; }
+.mix-row .btn { padding: 4px 10px; font-size: 0.85rem; }
+.mix-row .btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.mix-row label { display: inline-flex; gap: 6px; align-items: center; }
+.mix-row input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--accent); }
+@media (max-width: 560px) { .mix-row { grid-template-columns: 20px 1fr auto; } .mix-row .wide { grid-column: 2 / 3; } .mix-row .btn { justify-self: end; } }
+.sheet-wrap { max-height: 75vh; }
+#score { min-height: 120px; }
+.exports { display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line); }
+.exports .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.status.ok { color: var(--ok); }
+.tiers { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
+@media (max-width: 560px) { .tiers { grid-template-columns: 1fr; } }
+.tiers div { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; background: var(--surface); color: var(--ink); }
+.tiers b { font-family: var(--f-display); }
+</style>
+
+<main>
+  <header>
+    <nav class="modules" aria-label="Modules">
+      <a href="index.html">Hum to Piano</a>
+      <a href="harmony.html" aria-current="page">Auto Harmony</a>
+      <a href="photo.html">Photo to Sheet Music</a>
+      <a href="practice.html">Choir Practice</a>
+    </nav>
+    <h1>Auto Harmony</h1>
+    <p>Sing a melody. The app picks pop chords that fit it, writes harmony parts around your voice, and plays them back with you.</p>
+  </header>
+
+  <section class="panel" aria-label="Sing your melody">
+    <div class="rec-row">
+      <button class="rec-btn" id="recBtn" aria-label="Start recording">
+        <svg class="ring" viewBox="0 0 108 108" aria-hidden="true"><circle id="ring" cx="54" cy="54" r="51" stroke-dasharray="320.4" stroke-dashoffset="320.4"></circle></svg>
+        <span id="recLabel">Record</span>
+      </button>
+      <div class="rec-info">
+        <strong id="recTitle">Tap and sing your melody</strong>
+        <div class="status" id="status">Sing on "doo" or "la", or sing the words. One voice, one clear note at a time.</div>
+        <div class="meter" aria-hidden="true"><i id="meter"></i></div>
+      </div>
+    </div>
+    <div class="alt">
+      <label class="btn" for="fileIn">Upload a recording<input type="file" id="fileIn" accept="audio/*"></label>
+      <button class="btn" id="sampleBtn">Load the example</button>
+    </div>
+    <div class="progress" id="progress" hidden><i id="progressBar"></i></div>
+    <div class="plan">
+      <span class="plan-badge" id="planBadge">Free</span>
+      <span class="plan-text" id="planText"></span>
+      <button class="btn" id="planBtn" type="button">Try Pro</button>
+      <span class="plan-note">Pro preview for testing. Buying Pro will come with the app store version.</span>
+    </div>
+  </section>
+
+  <section class="panel" aria-label="Harmony">
+    <div class="result-head">
+      <h2>Your song with harmony</h2>
+      <span class="tag" id="srcTag"></span>
+    </div>
+    <div class="settings">
+      <span class="lbl" id="styleLbl">Chords</span>
+      <div class="seg" role="group" aria-labelledby="styleLbl" id="styleSeg">
+        <button type="button" data-v="pop" aria-pressed="true">Pop</button>
+        <button type="button" data-v="ballad" data-pro aria-pressed="false">Ballad<span class="pro-tag">PRO</span></button>
+        <button type="button" data-v="simple" data-pro aria-pressed="false">Three chords<span class="pro-tag">PRO</span></button>
+      </div>
+      <span class="lbl" id="voiceLbl">Voices</span>
+      <div class="seg" role="group" aria-labelledby="voiceLbl" id="voiceSeg">
+        <button type="button" data-v="pop" aria-pressed="true">Pop harmonies</button>
+        <button type="button" data-v="choir" data-pro aria-pressed="false">Choir (SATB)<span class="pro-tag">PRO</span></button>
+      </div>
+      <span class="lbl"><label for="timeSig">Time</label></span>
+      <div><select id="timeSig" class="btn" style="padding:5px 8px">
+        <option value="4/4" selected>4/4</option><option value="3/4">3/4</option><option value="6/8">6/8</option>
+      </select></div>
+    </div>
+    <div class="status" id="setStatus" aria-live="polite"></div>
+
+    <div class="facts-row">
+      <span class="facts" id="facts"></span>
+      <span class="tag" id="chordHint">Tap a chord to change it<span class="pro-tag">PRO</span></span>
+    </div>
+    <div class="chords" id="chords" aria-label="Chords, one button per chord change"></div>
+    <div class="chord-menu" id="chordMenu" hidden></div>
+
+    <div class="tabs" role="tablist" aria-label="View">
+      <button class="tab" role="tab" id="tabRoll" aria-controls="viewRoll" aria-selected="true">Piano roll</button>
+      <button class="tab" role="tab" id="tabSheet" aria-controls="viewSheet" aria-selected="false">Sheet music</button>
+    </div>
+    <div class="view" id="viewRoll" role="tabpanel" aria-labelledby="tabRoll">
+      <div class="roll-wrap" id="rollWrap"><div id="rollSpacer" style="height:300px"><canvas id="roll" style="height:300px" aria-label="Piano roll of your melody and the harmony parts"></canvas></div></div>
+    </div>
+    <div class="view" id="viewSheet" role="tabpanel" aria-labelledby="tabSheet" hidden>
+      <div class="sheet-wrap"><div id="score" aria-label="Sheet music of all parts"></div></div>
+    </div>
+
+    <div class="mixer" id="mixer" aria-label="Mixer"></div>
+    <div class="controls">
+      <button class="btn primary" id="playBtn">Play</button>
+      <button class="btn" id="stopBtn">Stop</button>
+    </div>
+
+    <div class="exports">
+      <div class="row">
+        <button class="btn" id="exportBtn" data-pro type="button">Export sheet music (.mxl)<span class="pro-tag">PRO</span></button>
+        <button class="btn" id="wavBtn" data-pro type="button">Download the mix (.wav)<span class="pro-tag">PRO</span></button>
+        <button class="btn" id="practiceBtn" data-pro type="button">Learn a part in Choir Practice<span class="pro-tag">PRO</span></button>
+      </div>
+      <span class="status" id="exportStatus">.mxl opens in MuseScore, Finale, Sibelius, Dorico and most notation apps.</span>
+    </div>
+  </section>
+
+  <details>
+    <summary>How the harmonies are made</summary>
+    <ul>
+      <li>The app finds each note you sang, then works out the key, the tempo and where each note falls in the bar.</li>
+      <li>For every half bar it tries each chord of the key and scores how well your notes fit it (long notes and notes on the beat count most). It then picks the run of chords that fits your melody best while sounding like pop music, which favours steps like C → G → Am → F, Am → F → C → G and Dm → G → C, and likes to start and end on the home chord.</li>
+      <li>Pop harmonies: a high voice about a third above you and a low voice about a third below, both singing your rhythm and landing on chord notes, plus a bass on the chord roots.</li>
+      <li>Choir (SATB): your melody is the soprano line (or the tenor line if you sing low). Alto, tenor and bass fill in the chord with small steps, a full chord where possible, and no parallel fifths or octaves.</li>
+      <li>Tips: sing steadily, keep a steady beat, and sing at least two bars. Use the Time setting if your song is in 3 (a waltz) or a lilting 6/8.</li>
+    </ul>
+  </details>
+  <details>
+    <summary>What Free and Pro include</summary>
+    <div class="tiers">
+      <div><b>Free</b><ul><li>Sing up to 10 seconds</li><li>Pop chords and pop harmonies (high, low, bass)</li><li>Piano roll and sheet music view</li><li>Play back with the mixer</li></ul></div>
+      <div><b>Pro</b><ul><li>Whole songs up to 5 minutes</li><li>Ballad and three-chord styles</li><li>Choir (SATB) arrangement</li><li>Change any chord by hand</li><li>Export .mxl and the audio mix (.wav)</li><li>Learn a harmony part in Choir Practice</li></ul></div>
+    </div>
+  </details>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@2.2.1/build/opensheetmusicdisplay.min.js"></script>
+<script>
+// Hum-to-notes engine: pitch detection (YIN) and note segmentation.
+// Works in the browser and in Node (for tests). No dependencies.
+(function (root) {
+  'use strict';
+
+  const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+
+  function midiToName(m) {
+    return NOTE_NAMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
+  }
+  function freqToMidi(f) {
+    return 69 + 12 * Math.log2(f / 440);
+  }
+  function midiToFreq(m) {
+    return 440 * Math.pow(2, (m - 69) / 12);
+  }
+
+  // YIN pitch estimate for one frame. Returns {f, conf} (f = 0 when unvoiced).
+  function yinFrame(buf, offset, win, minTau, maxTau, d, threshold) {
+    for (let tau = 1; tau <= maxTau; tau++) {
+      let s = 0;
+      for (let i = 0; i < win; i++) {
+        const x = buf[offset + i] - buf[offset + i + tau];
+        s += x * x;
+      }
+      d[tau] = s;
+    }
+    // Cumulative mean normalized difference
+    d[0] = 1;
+    let run = 0;
+    for (let tau = 1; tau <= maxTau; tau++) {
+      run += d[tau];
+      d[tau] = run > 0 ? (d[tau] * tau) / run : 1;
+    }
+    let tau = -1;
+    for (let t = minTau; t <= maxTau; t++) {
+      if (d[t] < threshold) {
+        while (t + 1 <= maxTau && d[t + 1] < d[t]) t++;
+        tau = t;
+        break;
+      }
+    }
+    if (tau < 0) return { f: 0, conf: 0 };
+    let better = tau;
+    if (tau > 1 && tau < maxTau) {
+      const a = d[tau - 1], b = d[tau], c = d[tau + 1];
+      const den = a + c - 2 * b;
+      if (den !== 0) better = tau + (a - c) / (2 * den);
+    }
+    // f is in cycles per sample; the caller multiplies by the sample rate
+    return { f: 1 / better, conf: 1 - d[tau] };
+  }
+
+  function median(arr) {
+    if (!arr.length) return NaN;
+    const s = arr.slice().sort((a, b) => a - b);
+    const m = s.length >> 1;
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+  }
+
+  // Track pitch over a mono signal. Returns frames [{t, rms, midi|null, conf}].
+  // Raw squared-difference d(tau) for one frame (no normalisation).
+  function diffAt(buf, offset, win, tau) {
+    let s = 0;
+    for (let i = 0; i < win; i++) {
+      const x = buf[offset + i] - buf[offset + i + tau];
+      s += x * x;
+    }
+    return s;
+  }
+
+  // Set up pitch tracking. Pitch is searched on a half-rate copy (4x less work),
+  // then refined at full rate around the best match, so accuracy is unchanged.
+  function pitchTracker(samples, sr, opts) {
+    opts = opts || {};
+    const minF = opts.minF || 65;   // ~C2
+    const maxF = opts.maxF || 1100; // ~C#6
+    const hop = Math.round(sr * 0.01);
+    const win = Math.round(sr * 0.03);
+    const minTau = Math.max(2, Math.floor(sr / maxF));
+    const maxTau = Math.ceil(sr / minF);
+    const frameLen = win + maxTau + 2;
+    // Half-rate copy with a small low-pass filter
+    const half = new Float32Array(samples.length >> 1);
+    for (let i = 0; i < half.length; i++) {
+      const a = samples[2 * i - 1] || 0, b = samples[2 * i], c = samples[2 * i + 1] || 0;
+      half[i] = 0.25 * a + 0.5 * b + 0.25 * c;
+    }
+    const hWin = win >> 1, hMin = Math.max(2, minTau >> 1), hMax = (maxTau >> 1) + 1;
+    const d = new Float32Array(hMax + 2);
+    const starts = [];
+    for (let start = 0; start + frameLen <= samples.length; start += hop) starts.push(start);
+    // Loudness of every frame first, so quiet frames can skip the pitch search
+    const rms = starts.map((start) => {
+      let e = 0;
+      for (let i = 0; i < win; i++) e += samples[start + i] * samples[start + i];
+      return Math.sqrt(e / win);
+    });
+    const peak = rms.reduce((m, r) => Math.max(m, r), 0);
+    const quiet = Math.max(1e-4, peak * 0.05);
+    const frames = new Array(starts.length);
+    function run(from, to) {
+      for (let k = from; k < Math.min(to, starts.length); k++) {
+        const start = starts[k];
+        let midi = null, conf = 0;
+        if (rms[k] > quiet) {
+          const h = start >> 1;
+          const r = h + hWin + hMax + 1 <= half.length ? yinFrame(half, h, hWin, hMin, hMax, d, 0.2) : { f: 0, conf: 0 };
+          if (r.f > 0) {
+            // refine at full rate around twice the half-rate period
+            const t0 = 2 / r.f;
+            const lo = Math.max(minTau, Math.floor(t0) - 3), hi = Math.min(maxTau, Math.ceil(t0) + 3);
+            let bt = lo, bv = Infinity;
+            const vals = [];
+            for (let t = lo; t <= hi; t++) { const v = diffAt(samples, start, win, t); vals.push(v); if (v < bv) { bv = v; bt = t; } }
+            let tau = bt;
+            const j = bt - lo;
+            if (j > 0 && j < vals.length - 1) {
+              const den = vals[j - 1] + vals[j + 1] - 2 * vals[j];
+              if (den > 0) tau = bt + (vals[j - 1] - vals[j + 1]) / (2 * den);
+            }
+            midi = freqToMidi(sr / tau);
+            conf = r.conf;
+          }
+        }
+        frames[k] = { t: (start + win / 2) / sr, rms: rms[k], midi, conf };
+      }
+    }
+    return { total: starts.length, run, frames };
+  }
+
+  function trackPitch(samples, sr, opts) {
+    const tr = pitchTracker(samples, sr, opts);
+    tr.run(0, tr.total);
+    return tr.frames;
+  }
+
+  // Same as trackPitch, but yields to the page now and then and reports progress (0..1).
+  async function trackPitchAsync(samples, sr, opts, onProgress) {
+    const tr = pitchTracker(samples, sr, opts);
+    const step = 500;
+    for (let k = 0; k < tr.total; k += step) {
+      tr.run(k, k + step);
+      if (onProgress) onProgress(Math.min(1, (k + step) / tr.total));
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    return tr.frames;
+  }
+
+
+  // Turn frames into notes.
+  // How hard to clean up an imperfect voice. "off" keeps every wobble that lasts.
+  const CLEANUP = {
+    off:    { minDur: 0.06, change: 0.5,  changeFrames: 3,  absorb: false, glide: false },
+    light:  { minDur: 0.08, change: 0.6,  changeFrames: 4,  absorb: true,  glide: false },
+    medium: { minDur: 0.12, change: 0.75, changeFrames: 6,  absorb: true,  glide: true },
+    strong: { minDur: 0.17, change: 0.9,  changeFrames: 9,  absorb: true,  glide: true },
+  };
+
+  // Pitch of the steadiest stretch of a note: ignores scoops, slides and cracks.
+  function steadyPitch(p) {
+    const n = p.length;
+    if (n < 6) return median(p);
+    const w = Math.max(4, Math.round(n * 0.4));
+    let best = 0, bestVar = Infinity;
+    for (let a = 0; a + w <= n; a++) {
+      let mu = 0;
+      for (let k = a; k < a + w; k++) mu += p[k];
+      mu /= w;
+      let v = 0;
+      for (let k = a; k < a + w; k++) v += (p[k] - mu) * (p[k] - mu);
+      // slight preference for the middle of the note
+      v *= 1 + 0.3 * Math.abs((a + w / 2) / n - 0.5);
+      if (v < bestVar) { bestVar = v; best = a; }
+    }
+    return median(p.slice(best, best + w));
+  }
+
+  function framesToNotes(frames, opts) {
+    opts = opts || {};
+    const C = CLEANUP[opts.cleanup] || CLEANUP.medium;
+    const minDur = opts.minDur || C.minDur;
+    const autoTune = opts.autoTune !== false;
+    const peak = frames.reduce((m, f) => Math.max(m, f.rms), 0);
+    const gate = Math.max(peak * 0.12, 0.003);
+
+    // Voiced mask
+    const v = frames.map((f) => f.midi !== null && f.rms >= gate && f.conf > 0.6);
+
+    // Median-smooth pitch over voiced neighbours (kills octave blips)
+    const sm = frames.map((f, i) => {
+      if (!v[i]) return null;
+      const w = [];
+      for (let k = i - 3; k <= i + 3; k++) if (k >= 0 && k < frames.length && v[k]) w.push(frames[k].midi);
+      return median(w);
+    });
+
+    // Segment
+    const segs = [];
+    let cur = null;
+    let gap = 0;
+    let off = 0; // consecutive frames that disagree with current segment
+    const close = () => {
+      if (cur) segs.push(cur);
+      cur = null;
+      off = 0;
+    };
+    for (let i = 0; i < frames.length; i++) {
+      if (!v[i]) {
+        gap++;
+        if (gap >= 3) close();
+        continue;
+      }
+      gap = 0;
+      const m = sm[i];
+      if (!cur) {
+        cur = { i0: i, i1: i, pitches: [m], peak: frames[i].rms };
+        continue;
+      }
+      const ref = median(cur.pitches.slice(-15));
+      // Re-attack on the same pitch: loudness dips well below the segment peak, then returns
+      const dip = frames[i].rms < cur.peak * 0.35;
+      if (dip && cur.pitches.length > 5) {
+        // look ahead: does it come back up?
+        let j = i + 1;
+        while (j < frames.length && v[j] && frames[j].rms < cur.peak * 0.5) j++;
+        if (j < frames.length && v[j] && frames[j].rms >= cur.peak * 0.5 && j - i < 15) {
+          close();
+          i = j - 1;
+          continue;
+        }
+      }
+      if (Math.abs(m - ref) > C.change) {
+        off++;
+        if (off >= C.changeFrames) {
+          // Start new segment at the first disagreeing frame
+          const startI = i - off + 1;
+          cur.pitches.splice(cur.pitches.length - (off - 1), off - 1);
+          cur.i1 = startI - 1;
+          segs.push(cur);
+          cur = { i0: startI, i1: i, pitches: sm.slice(startI, i + 1).filter((x) => x !== null), peak: frames[i].rms };
+          off = 0;
+          continue;
+        }
+      } else {
+        off = 0;
+      }
+      cur.i1 = i;
+      cur.pitches.push(m);
+      cur.peak = Math.max(cur.peak, frames[i].rms);
+    }
+    close();
+
+    const hopT = frames.length > 1 ? frames[1].t - frames[0].t : 0.01;
+    let notes = segs
+      .map((s) => ({
+        start: frames[s.i0].t - hopT / 2,
+        dur: (s.i1 - s.i0 + 1) * hopT,
+        pitch: steadyPitch(s.pitches),
+        // how far the pitch travels from the first third to the last third (slides travel)
+        travel: s.pitches.length >= 6
+          ? median(s.pitches.slice(-Math.ceil(s.pitches.length / 3))) - median(s.pitches.slice(0, Math.ceil(s.pitches.length / 3)))
+          : 0,
+      }))
+      .filter((n) => isFinite(n.pitch));
+    notes = tidy(notes, C, minDur);
+
+    // Tuning offset: how far the singer sits from standard pitch (A = 440 Hz).
+    // Measured locally (about 10 s either side), so a singer who slowly drifts flat
+    // over a long song keeps getting the notes they meant. The offset is unwrapped
+    // over time, so a drift of more than half a semitone does not shift the key.
+    const W = opts.tuneWindow || 10;
+    const local = notes.map(() => 0);
+    if (autoTune && notes.length) {
+      for (let i = 0; i < notes.length; i++) {
+        let sx = 0, sy = 0;
+        for (let j = 0; j < notes.length; j++) {
+          const dt = Math.abs(notes[j].start - notes[i].start);
+          if (dt > W) continue;
+          const w = notes[j].dur * (1 - dt / (W + 1));
+          const ang = 2 * Math.PI * (notes[j].pitch - Math.round(notes[j].pitch));
+          sx += Math.cos(ang) * w;
+          sy += Math.sin(ang) * w;
+        }
+        local[i] = Math.atan2(sy, sx) / (2 * Math.PI);
+      }
+      for (let i = 1; i < local.length; i++) {
+        while (local[i] - local[i - 1] > 0.5) local[i] -= 1;
+        while (local[i] - local[i - 1] < -0.5) local[i] += 1;
+      }
+    }
+    let totalDur = 0, sum = 0;
+    notes.forEach((n, i) => { totalDur += n.dur; sum += local[i] * n.dur; });
+    const tuning = totalDur ? sum / totalDur : 0;
+    const driftCents = local.length ? Math.round((Math.max(...local) - Math.min(...local)) * 100) : 0;
+
+    notes = notes.map((n, i) => {
+      const midi = Math.round(n.pitch - local[i]);
+      return {
+        start: n.start,
+        dur: n.dur,
+        midi,
+        name: midiToName(midi),
+        cents: Math.round((n.pitch - local[i] - midi) * 100),
+        tuning: Math.round(local[i] * 100),
+      };
+    });
+
+    // Merge neighbours split by jitter (same note, touching)
+    const merged = [];
+    for (const n of notes) {
+      const p = merged[merged.length - 1];
+      if (p && p.midi === n.midi && n.start - (p.start + p.dur) < 0.015) {
+        p.dur = n.start + n.dur - p.start;
+      } else merged.push({ ...n });
+    }
+    return { notes: merged, tuningCents: Math.round(tuning * 100), driftCents };
+  }
+
+  // Remove slides, scoops and blips that the voice makes between real notes.
+  function tidy(notes, C, minDur) {
+    notes = notes.map((n) => ({ ...n }));
+    const touching = (a, b) => b.start - (a.start + a.dur) < 0.08;
+    const mergeInto = (i, j) => {
+      // note i disappears into neighbour j, which keeps its own pitch
+      const a = notes[i], b = notes[j];
+      const s = Math.min(a.start, b.start), e = Math.max(a.start + a.dur, b.start + b.dur);
+      b.start = s; b.dur = e - s;
+      notes.splice(i, 1);
+    };
+    // Slides: a short note between two touching notes, pitched between them
+    if (C.glide) {
+      for (let i = 1; i + 1 < notes.length; i++) {
+        const p = notes[i - 1], n = notes[i], q = notes[i + 1];
+        const joined = (a, b) => b.start - (a.start + a.dur) < 0.025; // no break in the voice
+        if (n.dur > minDur * 2.2 || !joined(p, n) || !joined(n, q)) continue;
+        const lo = Math.min(p.pitch, q.pitch), hi = Math.max(p.pitch, q.pitch);
+        const moving = Math.abs(n.travel) >= 0.5 && Math.sign(n.travel) === Math.sign(q.pitch - p.pitch);
+        if (hi - lo >= 1.5 && n.pitch > lo + 0.3 && n.pitch < hi - 0.3 && (moving || n.dur < minDur * 1.3)) {
+          mergeInto(i, Math.abs(n.pitch - p.pitch) <= Math.abs(n.pitch - q.pitch) ? i - 1 : i + 1);
+          i--;
+        }
+      }
+    }
+    // Too-short notes join the closest-pitched touching neighbour, or are dropped
+    for (;;) {
+      let k = -1;
+      for (let i = 0; i < notes.length; i++) if (notes[i].dur < minDur && (k < 0 || notes[i].dur < notes[k].dur)) k = i;
+      if (k < 0) break;
+      const n = notes[k];
+      const cands = [];
+      if (C.absorb && k > 0 && touching(notes[k - 1], n)) cands.push(k - 1);
+      if (C.absorb && k + 1 < notes.length && touching(n, notes[k + 1])) cands.push(k + 1);
+      if (!cands.length) { notes.splice(k, 1); continue; }
+      cands.sort((a, b) => Math.abs(notes[a].pitch - n.pitch) - Math.abs(notes[b].pitch - n.pitch));
+      mergeInto(k, cands[0]);
+    }
+    // Same pitch, back to back with no break: one note
+    const out = [];
+    for (const n of notes) {
+      const p = out[out.length - 1];
+      if (p && Math.abs(p.pitch - n.pitch) < 0.5 && n.start - (p.start + p.dur) < 0.015) p.dur = n.start + n.dur - p.start;
+      else out.push(n);
+    }
+    return out;
+  }
+
+  function analyze(samples, sr, opts) {
+    const frames = trackPitch(samples, sr, opts);
+    const res = framesToNotes(frames, opts);
+    return { frames, notes: res.notes, tuningCents: res.tuningCents, driftCents: res.driftCents };
+  }
+
+  const api = { analyze, trackPitch, trackPitchAsync, framesToNotes, midiToName, midiToFreq, freqToMidi };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.HumEngine = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+// Turns detected notes (start, dur, midi) into written music:
+// tempo, key signature, note lengths, bars and ties. No dependencies.
+(function (root) {
+  'use strict';
+
+  const SHARP_NAMES = ['c', 'c#', 'd', 'd#', 'e', 'f', 'f#', 'g', 'g#', 'a', 'a#', 'b'];
+  const FLAT_NAMES = ['c', 'db', 'd', 'eb', 'e', 'f', 'gb', 'g', 'ab', 'a', 'bb', 'b'];
+  const MAJOR = [0, 2, 4, 5, 7, 9, 11];
+  // Major keys by number of sharps (+) or flats (-)
+  const KEYS = [
+    { name: 'C', tonic: 0, acc: 0 }, { name: 'G', tonic: 7, acc: 1 }, { name: 'D', tonic: 2, acc: 2 },
+    { name: 'A', tonic: 9, acc: 3 }, { name: 'E', tonic: 4, acc: 4 }, { name: 'B', tonic: 11, acc: 5 },
+    { name: 'F#', tonic: 6, acc: 6 }, { name: 'F', tonic: 5, acc: -1 }, { name: 'Bb', tonic: 10, acc: -2 },
+    { name: 'Eb', tonic: 3, acc: -3 }, { name: 'Ab', tonic: 8, acc: -4 }, { name: 'Db', tonic: 1, acc: -5 },
+  ];
+  const SHARP_ORDER = ['f', 'c', 'g', 'd', 'a', 'e', 'b'];
+  const FLAT_ORDER = ['b', 'e', 'a', 'd', 'g', 'c', 'f'];
+
+  // Note length in eighths → VexFlow duration pieces (tied when more than one)
+  const PIECES = { 1: ['8'], 2: ['q'], 3: ['qd'], 4: ['h'], 5: ['h', '8'], 6: ['hd'], 7: ['hd', '8'], 8: ['w'] };
+
+  function median(a) {
+    if (!a.length) return NaN;
+    const s = a.slice().sort((x, y) => x - y);
+    const m = s.length >> 1;
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+  }
+
+  // Estimate the length of one eighth note (seconds) from the gaps between note starts.
+  function estimateEighth(notes) {
+    const iois = [];
+    for (let i = 0; i + 1 < notes.length; i++) iois.push(notes[i + 1].start - notes[i].start);
+    if (!iois.length) return notes.length ? Math.max(0.25, notes[0].dur / 2) : 0.25;
+    // Try every tempo from 50 to 180 bpm. Score how well the gaps fit whole eighth notes,
+    // preferring tempos where the typical note is a quarter note and tempos near 100 bpm.
+    let best = 0.25, bestScore = Infinity;
+    for (let bpm = 50; bpm <= 180; bpm++) {
+      const u = 30 / bpm;
+      let err = 0;
+      const units = [];
+      for (const d of iois) {
+        const r = Math.max(1, Math.round(d / u));
+        units.push(r);
+        err += Math.pow(d / u - r, 2);
+      }
+      const score = err / iois.length + 0.05 * Math.abs(Math.log2(median(units) / 2)) + 0.02 * Math.abs(Math.log2(bpm / 100));
+      if (score < bestScore) { bestScore = score; best = u; }
+    }
+    return best;
+  }
+
+  function chooseKey(notes) {
+    let best = KEYS[0], bestScore = -1;
+    for (const k of KEYS) {
+      let s = 0;
+      for (const n of notes) if (MAJOR.includes((((n.midi - k.tonic) % 12) + 12) % 12)) s += n.dur;
+      // tie-break: fewer accidentals
+      s -= Math.abs(k.acc) * 1e-3;
+      if (s > bestScore) { bestScore = s; best = k; }
+    }
+    return best;
+  }
+
+  // Spell a MIDI note in a key: {letter, acc ('#','b',''), octave}
+  function spell(midi, key) {
+    const names = key.acc < 0 ? FLAT_NAMES : SHARP_NAMES;
+    const pc = ((midi % 12) + 12) % 12;
+    const nm = names[pc];
+    return { letter: nm[0], acc: nm.slice(1), octave: Math.floor(midi / 12) - 1 };
+  }
+  function keySigAcc(letter, key) {
+    if (key.acc > 0 && SHARP_ORDER.slice(0, key.acc).includes(letter)) return '#';
+    if (key.acc < 0 && FLAT_ORDER.slice(0, -key.acc).includes(letter)) return 'b';
+    return '';
+  }
+
+  // Main entry. opts.beatsPerBar (in quarter notes, or eighths for x/8), opts.timeSig e.g. '4/4'
+  function transcribe(notes, opts) {
+    opts = opts || {};
+    const timeSig = opts.timeSig || '4/4';
+    const [num, den] = timeSig.split('/').map(Number);
+    const barUnits = den === 8 ? num : num * 2; // bar length in eighths
+    if (!notes.length) return { measures: [], key: KEYS[0], clef: 'treble', bpm: 0, timeSig, barUnits, eighth: 0.25 };
+
+    const u = opts.eighth || estimateEighth(notes);
+    const key = chooseKey(notes);
+    const clef = median(notes.map((n) => n.midi)) >= 57 ? 'treble' : 'bass';
+
+    // Each note → {idx, units} followed by an optional rest
+    const events = [];
+    notes.forEach((n, i) => {
+      const next = notes[i + 1];
+      const span = next ? Math.max(1, Math.round((next.start - n.start) / u)) : Math.max(1, Math.round(n.dur / u + 0.35)); // singers often cut the last note short
+      // A short gap (a breath or a consonant between notes) belongs to the note; a longer one is a rest
+      const gap = next ? next.start - (n.start + n.dur) : 0;
+      const restUnits = Math.min(span - 1, Math.max(0, Math.floor(gap / u + 0.25)));
+      const len = next ? span - restUnits : span;
+      events.push({ idx: i, midi: n.midi, units: len });
+      if (span > len) events.push({ idx: -1, rest: true, units: span - len });
+    });
+
+    const measures = layout(events, barUnits, key);
+    return { measures, key, clef, bpm: Math.round(30 / u), timeSig, barUnits, eighth: u };
+  }
+
+  // Fills bars with events ({idx, midi, units} or {rest: true, units}), splitting notes
+  // across barlines with ties, then spells each note in the key with bar-long accidentals.
+  // Shared by the hummed tune and by the generated harmony parts.
+  function layout(events, barUnits, key) {
+    // Fill bars, splitting across barlines with ties
+    const measures = [];
+    let bar = [], used = 0;
+    const pushPiece = (ev, units, tieStart, tieEnd) => {
+      const pieces = piecesFor(units, used);
+      for (const [p, d] of pieces.entries()) {
+        const last = p === pieces.length - 1;
+        bar.push({ ...ev, duration: d.dur, units: d.units, tieToNext: !ev.rest && (!last || tieStart), tiedFromPrev: !ev.rest && (p > 0 || tieEnd) });
+        used += d.units;
+      }
+    };
+    for (const ev of events) {
+      let remaining = ev.units;
+      let first = true;
+      while (remaining > 0) {
+        const room = barUnits - used;
+        const take = Math.min(room, remaining);
+        remaining -= take;
+        pushPiece(ev, take, remaining > 0, !first);
+        first = false;
+        if (used >= barUnits) { measures.push(bar); bar = []; used = 0; }
+      }
+    }
+    if (bar.length) {
+      // pad the last bar with rests
+      while (used < barUnits) pushPiece({ idx: -1, rest: true }, barUnits - used, false, false);
+      measures.push(bar);
+    }
+
+    // Spelling and accidentals (accidentals last until the barline)
+    for (const m of measures) {
+      const carried = {};
+      for (const el of m) {
+        if (el.rest) continue;
+        const s = spell(el.midi, key);
+        el.key = `${s.letter}${s.acc}/${s.octave}`;
+        const slot = s.letter + s.octave;
+        const inForce = slot in carried ? carried[slot] : keySigAcc(s.letter, key);
+        el.accidental = el.tiedFromPrev && slot in carried ? null : s.acc === inForce ? null : s.acc || 'n';
+        carried[slot] = s.acc;
+      }
+    }
+    return measures;
+  }
+
+  // Split a length (in eighths) into written durations, longest first, but keep
+  // a note that starts off the beat from hiding the middle of the bar.
+  function piecesFor(units, pos) {
+    const out = [];
+    const list = PIECES[units] || null;
+    if (list) {
+      const map = { '8': 1, q: 2, qd: 3, h: 4, hd: 6, w: 8 };
+      // an off-beat start (odd position) with a long note reads better as 8th + rest of it
+      if (pos % 2 === 1 && units > 2) {
+        out.push({ dur: '8', units: 1 });
+        return out.concat(piecesFor(units - 1, pos + 1));
+      }
+      return list.map((d) => ({ dur: d, units: map[d] }));
+    }
+    // longer than a whole note: whole notes then the rest
+    let r = units;
+    while (r > 8) { out.push({ dur: 'w', units: 8 }); r -= 8; }
+    return out.concat(piecesFor(r, pos));
+  }
+
+  const api = { transcribe, layout, estimateEighth, chooseKey, spell, keySigAcc, piecesFor, KEYS };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.Notation = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+// Writes transcribed music (from notation.js) as MusicXML, and packs it into a
+// compressed .mxl file that MuseScore, Finale, Sibelius, Dorico and others can open.
+(function (root) {
+  'use strict';
+
+  const TYPES = { '8': ['eighth', 0], q: ['quarter', 0], qd: ['quarter', 1], h: ['half', 0], hd: ['half', 1], w: ['whole', 0] };
+  const ACC = { '#': ['sharp', 1], b: ['flat', -1], n: ['natural', 0], '': [null, 0] };
+
+  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+  function noteXml(el, barUnits, wholeBarRest) {
+    if (el.rest) {
+      if (wholeBarRest) return `      <note><rest measure="yes"/><duration>${barUnits}</duration></note>`;
+      const [type, dots] = TYPES[el.duration];
+      return `      <note><rest/><duration>${el.units}</duration><type>${type}</type>${'<dot/>'.repeat(dots)}</note>`;
+    }
+    const [letter, octave] = el.key.split('/');
+    const step = letter[0].toUpperCase();
+    const accSign = letter.slice(1); // '#', 'b' or ''
+    const alter = ACC[accSign][1];
+    const [type, dots] = TYPES[el.duration];
+    const ties = [];
+    const tied = [];
+    if (el.tiedFromPrev) { ties.push('<tie type="stop"/>'); tied.push('<tied type="stop"/>'); }
+    if (el.tieToNext) { ties.push('<tie type="start"/>'); tied.push('<tied type="start"/>'); }
+    const accidental = el.accidental ? `<accidental>${ACC[el.accidental][0]}</accidental>` : '';
+    return [
+      '      <note>',
+      `        <pitch><step>${step}</step>${alter ? `<alter>${alter}</alter>` : ''}<octave>${octave}</octave></pitch>`,
+      `        <duration>${el.units}</duration>`,
+      ties.length ? `        ${ties.join('')}` : '',
+      `        <type>${type}</type>${'<dot/>'.repeat(dots)}${accidental}`,
+      tied.length ? `        <notations>${tied.join('')}</notations>` : '',
+      '      </note>',
+    ].filter(Boolean).join('\n');
+  }
+
+  // music: the object returned by Notation.transcribe
+  function toMusicXML(music, opts) {
+    opts = opts || {};
+    const title = opts.title || 'My hummed tune';
+    const [beats, beatType] = music.timeSig.split('/');
+    const clef = music.clef === 'bass' ? '<sign>F</sign><line>4</line>' : '<sign>G</sign><line>2</line>';
+    const measures = music.measures.map((m, i) => {
+      const parts = [`    <measure number="${i + 1}">`];
+      if (i === 0) {
+        parts.push(
+          '      <attributes>',
+          '        <divisions>2</divisions>', // 2 per quarter note, so an eighth note lasts 1
+          `        <key><fifths>${music.key.acc}</fifths><mode>major</mode></key>`,
+          `        <time><beats>${beats}</beats><beat-type>${beatType}</beat-type></time>`,
+          `        <clef>${clef}</clef>`,
+          '      </attributes>',
+          '      <direction placement="above"><direction-type><metronome>' +
+            `<beat-unit>quarter</beat-unit><per-minute>${music.bpm}</per-minute></metronome></direction-type>` +
+            `<sound tempo="${music.bpm}"/></direction>`
+        );
+      }
+      const wholeBarRest = m.length === 1 && m[0].rest && m[0].units === music.barUnits;
+      m.forEach((el) => parts.push(noteXml(el, music.barUnits, wholeBarRest)));
+      if (i === music.measures.length - 1) parts.push('      <barline location="right"><bar-style>light-heavy</bar-style></barline>');
+      parts.push('    </measure>');
+      return parts.join('\n');
+    });
+    return [
+      '<?xml version="1.0" encoding="UTF-8" standalone="no"?>',
+      '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">',
+      '<score-partwise version="4.0">',
+      `  <work><work-title>${esc(title)}</work-title></work>`,
+      '  <identification><encoding><software>Song Making Machine</software>' +
+        `<encoding-date>${(opts.date || new Date()).toISOString().slice(0, 10)}</encoding-date></encoding></identification>`,
+      '  <part-list>',
+      '    <score-part id="P1"><part-name>Voice</part-name>' +
+        '<score-instrument id="P1-I1"><instrument-name>Piano</instrument-name></score-instrument>' +
+        '<midi-instrument id="P1-I1"><midi-channel>1</midi-channel><midi-program>1</midi-program></midi-instrument></score-part>',
+      '  </part-list>',
+      '  <part id="P1">',
+      measures.join('\n'),
+      '  </part>',
+      '</score-partwise>',
+      '',
+    ].join('\n');
+  }
+
+
+  // ---- Several parts (for generated harmony) ----
+  const CLEFS = {
+    treble: '<sign>G</sign><line>2</line>',
+    treble8: '<sign>G</sign><line>2</line><clef-octave-change>-1</clef-octave-change>', // tenor: sounds an octave lower
+    bass: '<sign>F</sign><line>4</line>',
+  };
+  function harmonyXml(ch) {
+    return `      <harmony><root><root-step>${ch.step}</root-step>${ch.alter ? `<root-alter>${ch.alter}</root-alter>` : ''}</root>` +
+      `<kind text="${ch.kind === 'minor' ? 'm' : ''}">${ch.kind}</kind></harmony>`;
+  }
+  // score: { title, key, timeSig, bpm, barUnits, parts: [{ name, clef, measures }], chords: [{ bar, at, step, alter, kind }] }
+  // Measures come from Notation.layout. Chord symbols are written above the first part.
+  function toScoreXML(score, opts) {
+    opts = opts || {};
+    const [beats, beatType] = score.timeSig.split('/');
+    const nBars = Math.max(...score.parts.map((p) => p.measures.length));
+    const restBar = [{ rest: true, units: score.barUnits, duration: 'w' }];
+    const partsXml = score.parts.map((part, pi) => {
+      const out = [`  <part id="P${pi + 1}">`];
+      for (let i = 0; i < nBars; i++) {
+        const m = part.measures[i] || restBar;
+        out.push(`    <measure number="${i + 1}">`);
+        if (i === 0) {
+          out.push(
+            '      <attributes>',
+            '        <divisions>2</divisions>',
+            `        <key><fifths>${score.key.acc}</fifths><mode>${score.mode || 'major'}</mode></key>`,
+            `        <time><beats>${beats}</beats><beat-type>${beatType}</beat-type></time>`,
+            `        <clef>${CLEFS[part.clef] || CLEFS.treble}</clef>`,
+            '      </attributes>'
+          );
+          if (pi === 0) out.push('      <direction placement="above"><direction-type><metronome>' +
+            `<beat-unit>quarter</beat-unit><per-minute>${score.bpm}</per-minute></metronome></direction-type>` +
+            `<sound tempo="${score.bpm}"/></direction>`);
+        }
+        const chords = pi === 0 ? (score.chords || []).filter((c) => c.bar === i).sort((a, b) => a.at - b.at) : [];
+        const placed = new Set();
+        const wholeBarRest = m.length === 1 && m[0].rest && m[0].units === score.barUnits;
+        let pos = 0;
+        for (const el of m) {
+          chords.forEach((c, k) => { if (!placed.has(k) && c.at <= pos) { out.push(harmonyXml(c)); placed.add(k); } });
+          out.push(noteXml(el, score.barUnits, wholeBarRest));
+          pos += el.units;
+        }
+        // a chord that changes in the middle of a held note: step back to its place, write it, step forward again
+        chords.forEach((c, k) => {
+          if (placed.has(k)) return;
+          const back = score.barUnits - c.at;
+          out.push(`      <backup><duration>${back}</duration></backup>`, harmonyXml(c), `      <forward><duration>${back}</duration></forward>`);
+        });
+        if (i === nBars - 1) out.push('      <barline location="right"><bar-style>light-heavy</bar-style></barline>');
+        out.push('    </measure>');
+      }
+      out.push('  </part>');
+      return out.join('\n');
+    });
+    return [
+      '<?xml version="1.0" encoding="UTF-8" standalone="no"?>',
+      '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">',
+      '<score-partwise version="4.0">',
+      `  <work><work-title>${esc(score.title || 'My song')}</work-title></work>`,
+      '  <identification><encoding><software>Song Making Machine</software>' +
+        `<encoding-date>${(opts.date || new Date()).toISOString().slice(0, 10)}</encoding-date></encoding></identification>`,
+      '  <part-list>',
+      ...score.parts.map((p, i) => `    <score-part id="P${i + 1}"><part-name>${esc(p.name)}</part-name>` +
+        `<score-instrument id="P${i + 1}-I1"><instrument-name>${i === 0 ? 'Voice' : 'Choir Aahs'}</instrument-name></score-instrument>` +
+        `<midi-instrument id="P${i + 1}-I1"><midi-channel>${i + 1}</midi-channel><midi-program>${i === 0 ? 1 : 53}</midi-program></midi-instrument></score-part>`),
+      '  </part-list>',
+      ...partsXml,
+      '</score-partwise>',
+      '',
+    ].join('\n');
+  }
+
+  // ---- Minimal ZIP writer (stored, no compression) ----
+  const CRC_TABLE = (() => {
+    const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      t[n] = c >>> 0;
+    }
+    return t;
+  })();
+  function crc32(bytes) {
+    let c = 0xffffffff;
+    for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  }
+  function utf8(s) {
+    if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(s);
+    return Uint8Array.from(Buffer.from(s, 'utf8'));
+  }
+  function zip(files) {
+    const chunks = [];
+    const central = [];
+    let offset = 0;
+    const u16 = (v) => [v & 0xff, (v >>> 8) & 0xff];
+    const u32 = (v) => [v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff];
+    for (const f of files) {
+      const name = utf8(f.name);
+      const data = typeof f.data === 'string' ? utf8(f.data) : f.data;
+      const crc = crc32(data);
+      // DOS date 2024-01-01 00:00
+      const time = 0, date = ((2024 - 1980) << 9) | (1 << 5) | 1;
+      const local = new Uint8Array([
+        ...u32(0x04034b50), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(time), ...u16(date),
+        ...u32(crc), ...u32(data.length), ...u32(data.length), ...u16(name.length), ...u16(0),
+      ]);
+      chunks.push(local, name, data);
+      central.push(new Uint8Array([
+        ...u32(0x02014b50), ...u16(20), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(time), ...u16(date),
+        ...u32(crc), ...u32(data.length), ...u32(data.length), ...u16(name.length), ...u16(0), ...u16(0),
+        ...u16(0), ...u16(0), ...u32(0), ...u32(offset),
+      ]), name);
+      offset += local.length + name.length + data.length;
+    }
+    const cdSize = central.reduce((a, c) => a + c.length, 0);
+    const end = new Uint8Array([
+      ...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(files.length), ...u16(files.length),
+      ...u32(cdSize), ...u32(offset), ...u16(0),
+    ]);
+    const all = [...chunks, ...central, end];
+    const out = new Uint8Array(all.reduce((a, c) => a + c.length, 0));
+    let p = 0;
+    for (const c of all) { out.set(c, p); p += c.length; }
+    return out;
+  }
+
+  // Compressed MusicXML: a zip whose first entry is "mimetype", then the container and the score
+  function toMXL(music, opts) {
+    return xmlToMXL(toMusicXML(music, opts));
+  }
+
+  // Packs any MusicXML text (for example from the photo reader) as .mxl
+  function xmlToMXL(xml) {
+    return zip([
+      { name: 'mimetype', data: 'application/vnd.recordare.musicxml' },
+      {
+        name: 'META-INF/container.xml',
+        data: '<?xml version="1.0" encoding="UTF-8"?>\n<container><rootfiles>' +
+          '<rootfile full-path="score.musicxml" media-type="application/vnd.recordare.musicxml+xml"/>' +
+          '</rootfiles></container>\n',
+      },
+      { name: 'score.musicxml', data: xml },
+    ]);
+  }
+
+  const api = { toMusicXML, toScoreXML, toMXL, xmlToMXL, zip, crc32 };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.MusicXML = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+// A small piano synthesizer built with the Web Audio API (additive partials with
+// slightly stretched overtones, a fast decay and a hammer thump). Shared by the modules.
+(function (root) {
+  'use strict';
+  let master = null;
+  function out(ac) {
+    if (!master || master.context !== ac) {
+      const comp = ac.createDynamicsCompressor();
+      comp.threshold.value = -14; comp.ratio.value = 4;
+      master = ac.createGain(); master.gain.value = 0.8;
+      master.connect(comp); comp.connect(ac.destination);
+    }
+    return master;
+  }
+  // Schedules one piano note; returns the audio nodes so the caller can stop them early.
+  function note(ac, midi, when, len, vel) {
+    vel = vel == null ? 1 : vel;
+    const f0 = 440 * Math.pow(2, (midi - 69) / 12);
+    const dest = out(ac);
+    const voice = ac.createGain();
+    voice.gain.value = vel;
+    voice.connect(dest);
+    const B = 0.00035; // string stiffness → slightly stretched partials
+    const bright = Math.max(0.35, Math.min(1, 1.4 - (midi - 48) / 48));
+    const sustainEnd = when + Math.max(len, 0.12);
+    const release = 0.18;
+    const nodes = [];
+    for (let k = 1; k <= 10; k++) {
+      const fk = f0 * k * Math.sqrt(1 + B * k * k);
+      if (fk > 9000) break;
+      const amp = (0.32 / Math.pow(k, 1.15)) * (k === 1 ? 1 : bright) * (k % 7 === 0 ? 0.3 : 1);
+      const decay = (2.8 - midi / 50) / (1 + 0.45 * (k - 1));
+      const o = ac.createOscillator(); o.type = 'sine'; o.frequency.value = fk;
+      const gn = ac.createGain();
+      gn.gain.setValueAtTime(0, when);
+      gn.gain.linearRampToValueAtTime(amp, when + 0.004);
+      gn.gain.setTargetAtTime(amp * 0.25, when + 0.004, Math.max(0.08, decay * 0.35));
+      gn.gain.setTargetAtTime(0, sustainEnd, release / 3);
+      o.connect(gn); gn.connect(voice);
+      o.start(when); o.stop(sustainEnd + release * 2);
+      nodes.push(o);
+    }
+    // hammer thump
+    const nb = ac.createBuffer(1, Math.round(ac.sampleRate * 0.03), ac.sampleRate);
+    const d = nb.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3);
+    const ns = ac.createBufferSource(); ns.buffer = nb;
+    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = Math.min(4000, f0 * 3); bp.Q.value = 1.2;
+    const ng = ac.createGain(); ng.gain.value = 0.08;
+    ns.connect(bp); bp.connect(ng); ng.connect(voice); ns.start(when);
+    nodes.push(ns);
+    return nodes;
+  }
+
+  const api = { note };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.Piano = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+// Auto Harmony: chooses chords for a sung melody and writes harmony parts for it.
+//
+// 1. The melody (detected notes) is written out with notation.js, which gives the key,
+//    the tempo and where each note sits in the bar (in eighth notes, "units").
+// 2. Chords: the song is cut into chord slots (half a bar in 4/4 and 6/8, a bar in 3/4 and 2/4).
+//    Each candidate chord gets a fit score per slot (how many of the melody notes, weighted
+//    by length and by whether they sound on the slot's first beat, are notes of the chord),
+//    plus how likely the step from the previous chord is in pop music (I–V–vi–IV, vi–IV–I–V,
+//    ii–V–I and friends), plus a nudge to start and end on the home chord. The best path
+//    through all slots is found with the Viterbi method.
+// 3. Voices, in one of two arrangements:
+//    - Pop harmonies: a high harmony (about a third above you) and a low harmony (about a
+//      third below), both moving with your words, picked from the chord's notes, plus a bass
+//      line on the chord roots.
+//    - Choir (SATB): your melody is the soprano (or the tenor for a low voice) and the other
+//      three voices fill in the chord with smooth voice leading, no parallel fifths or octaves,
+//      root position bass and a full triad whenever possible.
+// No dependencies besides notation.js. Works in the browser and in Node (for tests).
+(function (root) {
+  'use strict';
+  const N = typeof module !== 'undefined' && module.exports ? require('./notation.js') : root.Notation;
+
+  const MAJOR = [0, 2, 4, 5, 7, 9, 11];
+  const mod = (x, n = 12) => ((x % n) + n) % n;
+
+  // Chords, as steps above the tonic of the major key. Lower-case = minor.
+  const CHORDS = [
+    { id: 'I', deg: 0, q: 'maj' }, { id: 'ii', deg: 2, q: 'min' }, { id: 'iii', deg: 4, q: 'min' },
+    { id: 'IV', deg: 5, q: 'maj' }, { id: 'V', deg: 7, q: 'maj' }, { id: 'vi', deg: 9, q: 'min' },
+    { id: 'bVII', deg: 10, q: 'maj', flat: true }, { id: 'II', deg: 2, q: 'maj' }, { id: 'III', deg: 4, q: 'maj' },
+    { id: 'iv', deg: 5, q: 'min' }, { id: 'bVI', deg: 8, q: 'maj', flat: true },
+  ];
+  const BY_ID = Object.fromEntries(CHORDS.map((c) => [c.id, c]));
+
+  // How often each chord follows another in pop songs (rough shares; anything unlisted is rare)
+  const NEXT = {
+    I: { I: 0.12, IV: 0.28, V: 0.25, vi: 0.22, ii: 0.06, iii: 0.03, bVII: 0.03, II: 0.02, III: 0.02, bVI: 0.02 },
+    ii: { V: 0.45, IV: 0.15, I: 0.12, vi: 0.08, ii: 0.1, iii: 0.05 },
+    iii: { vi: 0.4, IV: 0.3, ii: 0.1, iii: 0.1, I: 0.05 },
+    IV: { I: 0.28, V: 0.28, vi: 0.12, IV: 0.12, ii: 0.08, iv: 0.04, bVII: 0.03 },
+    V: { I: 0.38, vi: 0.25, IV: 0.15, V: 0.12, ii: 0.03 },
+    vi: { IV: 0.38, V: 0.18, ii: 0.12, I: 0.12, vi: 0.1, iii: 0.05, III: 0.03 },
+    bVII: { I: 0.45, IV: 0.3, bVII: 0.1, V: 0.05 },
+    II: { V: 0.6, IV: 0.15, II: 0.1 },
+    III: { vi: 0.6, IV: 0.2, III: 0.1 },
+    iv: { I: 0.6, V: 0.15, iv: 0.1 },
+    bVI: { bVII: 0.4, I: 0.2, V: 0.2, IV: 0.1, bVI: 0.1 },
+  };
+
+  // Chord styles: which chords are used and how much each is liked
+  const STYLES = {
+    pop: {
+      name: 'Pop', midBarChange: 0.9,
+      prior: { I: 0.22, ii: 0.06, iii: 0.03, IV: 0.2, V: 0.2, vi: 0.18, bVII: 0.03, II: 0.02, III: 0.02, iv: 0.02, bVI: 0.02 },
+    },
+    ballad: {
+      name: 'Ballad', midBarChange: 0.45,
+      prior: { I: 0.2, ii: 0.1, iii: 0.07, IV: 0.2, V: 0.14, vi: 0.18, bVII: 0.02, II: 0.03, III: 0.04, iv: 0.04, bVI: 0.02 },
+    },
+    simple: {
+      name: 'Three chords', midBarChange: 1.4,
+      prior: { I: 0.4, IV: 0.3, V: 0.3 },
+    },
+  };
+
+  function chordPcs(ch, tonic) {
+    const r = mod(tonic + ch.deg);
+    return { root: r, third: mod(r + (ch.q === 'maj' ? 4 : 3)), fifth: mod(r + 7) };
+  }
+
+  // How well one melody pitch class sits on a chord (1 = chord note, below 0 = clashes)
+  function fit(pc, ch, tonic) {
+    const t = chordPcs(ch, tonic);
+    if (pc === t.root || pc === t.third) return 1;
+    if (pc === t.fifth) return 0.85;
+    const iv = mod(pc - t.root);
+    const inKey = MAJOR.includes(mod(pc - tonic));
+    let f;
+    if (iv === 2) f = -0.1; // add9: fine in pop
+    else if (iv === 10) f = -0.1; // seventh chords (V7, m7)
+    else if (iv === 11 && ch.q === 'maj') f = -0.25; // maj7
+    else if (iv === 5) f = ch.q === 'min' ? -0.35 : -0.6; // sus4 / 11th
+    else if (iv === 9 && ch.q === 'maj') f = -0.3; // sixth
+    else f = -0.9;
+    return inKey ? f : f - 0.4;
+  }
+
+  // The melody in written time: start and length of each note in eighth-note units
+  function melodyUnits(music) {
+    const mel = [];
+    let pos = 0;
+    for (const m of music.measures) {
+      for (const el of m) {
+        if (!el.rest) {
+          if (!mel[el.idx]) mel[el.idx] = { midi: el.midi, startU: pos, lenU: 0, idx: el.idx };
+          mel[el.idx].lenU += el.units;
+        }
+        pos += el.units;
+      }
+    }
+    return { mel: mel.filter(Boolean), totalU: pos };
+  }
+
+  function slotLength(timeSig, barUnits) {
+    return timeSig === '6/8' || barUnits >= 8 ? barUnits / 2 : barUnits;
+  }
+
+  // ---------- Chords (Viterbi over chord slots) ----------
+  function chooseChords(mel, opts) {
+    const { tonic, barUnits, slotU, totalU } = opts;
+    const style = STYLES[opts.style] || STYLES.pop;
+    const cands = CHORDS.filter((c) => style.prior[c.id]);
+    const maxPrior = Math.max(...Object.values(style.prior));
+    const nSlots = Math.max(1, Math.ceil(totalU / slotU));
+    // emission scores
+    const emis = [];
+    const filled = [];
+    for (let k = 0; k < nSlots; k++) {
+      const a = k * slotU, b = a + slotU;
+      const row = {};
+      let any = false;
+      for (const c of cands) {
+        let s = 0;
+        for (const n of mel) {
+          const ov = Math.min(b, n.startU + n.lenU) - Math.max(a, n.startU);
+          if (ov <= 0) continue;
+          any = true;
+          const atStart = n.startU <= a && n.startU + n.lenU > a;
+          const w = ov * (atStart ? 1.6 : 1) * (n.startU === a ? 1.15 : 1);
+          s += w * fit(mod(n.midi), c, tonic);
+        }
+        row[c.id] = (3 * s) / slotU;
+      }
+      emis.push(row);
+      filled.push(any);
+    }
+    let lastFilled = filled.lastIndexOf(true);
+    if (lastFilled < 0) lastFilled = 0;
+    const logT = (p, c) => Math.log((NEXT[p] && NEXT[p][c]) || 0.015);
+    const locked = opts.locked || {};
+    const allowed = (k, c) => !locked[k] || locked[k] === c.id;
+
+    const V = [], back = [];
+    for (let k = 0; k < nSlots; k++) {
+      V.push({}); back.push({});
+      const midBar = (k * slotU) % barUnits !== 0;
+      for (const c of cands) {
+        if (!allowed(k, c)) { V[k][c.id] = -Infinity; continue; }
+        let e = emis[k][c.id] + 0.6 * Math.log(style.prior[c.id] / maxPrior);
+        if (k === lastFilled) e += c.id === 'I' ? 1.3 : c.id === 'vi' ? 0.6 : c.id === 'IV' ? 0.2 : 0;
+        if (k === 0) { V[k][c.id] = e + (c.id === 'I' ? 1 : c.id === 'vi' ? 0.5 : c.id === 'IV' ? 0.3 : 0); continue; }
+        let best = -Infinity, arg = null;
+        for (const p of cands) {
+          const prev = V[k - 1][p.id];
+          if (prev === -Infinity) continue;
+          let t;
+          if (!filled[k]) t = p.id === c.id ? 0 : -50; // nothing sung here: keep the chord
+          else if (midBar) t = p.id === c.id ? 0 : -style.midBarChange + logT(p.id, c.id);
+          else t = logT(p.id, c.id);
+          if (prev + t > best) { best = prev + t; arg = p.id; }
+        }
+        V[k][c.id] = best + (filled[k] ? e : 0);
+        back[k][c.id] = arg;
+      }
+    }
+    let end = null, bestEnd = -Infinity;
+    for (const c of cands) if (V[nSlots - 1][c.id] > bestEnd) { bestEnd = V[nSlots - 1][c.id]; end = c.id; }
+    const path = new Array(nSlots);
+    path[nSlots - 1] = end;
+    for (let k = nSlots - 1; k > 0; k--) path[k - 1] = back[k][path[k]];
+    // ranked alternatives for each slot (for "change this chord")
+    const options = emis.map((row, k) => cands
+      .map((c) => ({ id: c.id, fit: row[c.id] }))
+      .sort((x, y) => y.fit - x.fit || style.prior[y.id] - style.prior[x.id])
+      .map((x) => x.id));
+    return { path, options, nSlots };
+  }
+
+  // ---------- Names ----------
+  const SHARPS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const FLATS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+  function rootName(pc, key, flat) {
+    return (flat || key.acc < 0 ? FLATS : SHARPS)[mod(pc)];
+  }
+  function chordInfo(id, key) {
+    const ch = BY_ID[id];
+    const r = mod(key.tonic + ch.deg);
+    const nm = rootName(r, key, ch.flat);
+    return {
+      id, root: r, quality: ch.q, pcs: Object.values(chordPcs(ch, key.tonic)),
+      name: pretty(nm) + (ch.q === 'min' ? 'm' : ''),
+      step: nm[0], alter: nm[1] === '#' ? 1 : nm[1] === 'b' ? -1 : 0, kind: ch.q === 'min' ? 'minor' : 'major',
+    };
+  }
+  const pretty = (s) => s.replace(/#/g, '♯').replace(/b(?=m?$)/, '♭');
+
+  // ---------- Voices ----------
+  // Cut melody notes where the chord changes, so every piece has one chord
+  function pieces(mel, spans) {
+    const out = [];
+    for (const n of mel) {
+      let a = n.startU;
+      const end = n.startU + n.lenU;
+      for (const sp of spans) {
+        if (sp.endU <= a || sp.startU >= end) continue;
+        const b = Math.min(end, sp.endU);
+        out.push({ startU: a, lenU: b - a, mel: n.midi, melIdx: n.idx, chord: sp, first: a === n.startU });
+        a = b;
+        if (a >= end) break;
+      }
+    }
+    return out;
+  }
+  const inScale = (m, tonic) => MAJOR.includes(mod(m - tonic));
+
+  function popVoices(ps, tonic) {
+    const hi = [], lo = [];
+    let ph = null, pl = null, lastEnd = -1;
+    for (const p of ps) {
+      const pcs = p.chord.pcs;
+      const isCT = (m) => pcs.includes(mod(m));
+      const melCT = isCT(p.mel);
+      const phrase = p.startU - lastEnd <= 2; // keep moving smoothly within a phrase
+      const third = (m, dir) => { // the scale note a third away
+        let x = m, steps = 0;
+        while (steps < 2) { x += dir; if (inScale(x, tonic)) steps++; }
+        return x;
+      };
+      const opt = (m, base, dir, prev) => {
+        let s = 0;
+        if (isCT(m)) s += 3; else if (inScale(m, tonic)) s += 0; else return -Infinity;
+        const iv = Math.abs(m - base);
+        s += iv === 3 || iv === 4 ? 1.5 : iv === 8 || iv === 9 ? 0.6 : iv === 5 ? 0.3 : iv === 7 ? 0 : -1.5;
+        if (!melCT && p.lenU <= 1 && m === third(base, dir)) s += 2.5; // passing note: move in parallel thirds
+        if (prev !== null && phrase) s -= 0.35 * Math.abs(m - prev);
+        if (m > 81) s -= (m - 81); if (m < 40) s -= (40 - m);
+        return s;
+      };
+      let best = null, bs = -Infinity;
+      for (let h = p.mel + 3; h <= p.mel + 9; h++) {
+        const sh = opt(h, p.mel, 1, ph);
+        if (sh === -Infinity) continue;
+        for (let l = p.mel - 9; l <= p.mel - 3; l++) {
+          const sl = opt(l, p.mel, -1, pl);
+          if (sl === -Infinity) continue;
+          let s = sh + sl;
+          const set = new Set([mod(h), mod(l), mod(p.mel)]);
+          if (set.size === 3 && [...set].every((x) => pcs.includes(x))) s += 1.2; // the three voices make the full chord
+          if (mod(h) === mod(l)) s -= 1;
+          if (s > bs) { bs = s; best = [h, l]; }
+        }
+      }
+      if (!best) best = [third(p.mel, 1), third(p.mel, -1)];
+      hi.push({ startU: p.startU, lenU: p.lenU, midi: best[0] });
+      lo.push({ startU: p.startU, lenU: p.lenU, midi: best[1] });
+      [ph, pl] = best;
+      lastEnd = p.startU + p.lenU;
+    }
+    return { hi, lo };
+  }
+
+  function bassLine(spans, barUnits, lowVoice) {
+    const lo = lowVoice ? 36 : 40, hi = lo + 11;
+    const out = [];
+    let prev = null;
+    for (const sp of spans) {
+      let a = sp.startU;
+      // a new note each bar
+      while (a < sp.endU) {
+        const b = Math.min(sp.endU, (Math.floor(a / barUnits) + 1) * barUnits);
+        let m = lo + mod(sp.root - lo);
+        if (prev !== null && m + 12 <= hi + 3 && Math.abs(m + 12 - prev) < Math.abs(m - prev)) m += 12;
+        out.push({ startU: a, lenU: b - a, midi: m });
+        prev = m; a = b;
+      }
+    }
+    return out;
+  }
+
+  const RANGES = { S: [60, 79], A: [55, 74], T: [48, 67], B: [40, 60] };
+  function choirVoices(ps, melRole) {
+    const roles = ['S', 'A', 'T', 'B'];
+    const others = roles.filter((r) => r !== melRole);
+    const out = { S: [], A: [], T: [], B: [] };
+    let prev = null; // {S,A,T,B}
+    let prevChord = null, lastEnd = -1;
+    for (const p of ps) {
+      const pcs = p.chord.pcs;
+      const [root, third, fifth] = pcs;
+      const cand = {};
+      for (const r of others) {
+        cand[r] = [];
+        for (let m = RANGES[r][0]; m <= RANGES[r][1]; m++) if (pcs.includes(mod(m))) cand[r].push(m);
+      }
+      const connected = prev && p.startU - lastEnd <= 2;
+      let best = null, bs = Infinity;
+      const v = { [melRole]: p.mel };
+      const rec = (i) => {
+        if (i < others.length) { for (const m of cand[others[i]]) { v[others[i]] = m; rec(i + 1); } return; }
+        const { S, A, T, B } = v;
+        if (!(S >= A && A >= T && T >= B)) return;
+        let c = 0;
+        if (S === A) c += 2; if (A === T) c += 2; if (T === B) c += 4;
+        if (S - A > 12) c += 4; if (A - T > 12) c += 4; if (T - B > 19) c += 2;
+        const all = [S, A, T, B].map((x) => mod(x));
+        if (mod(B) === third) c += 3; else if (mod(B) !== root) c += 8;
+        if (!all.includes(third)) c += 8;
+        if (!all.includes(root)) c += 10;
+        if (!all.includes(fifth)) c += 1;
+        if (all.filter((x) => x === third).length > 1) c += p.chord.quality === 'min' ? 1 : 2;
+        if (!pcs.includes(mod(p.mel))) for (const r of others) { const d = Math.abs(v[r] - p.mel); if (d === 1) c += 5; else if (d === 2) c += 3; }
+        if (connected) {
+          for (const r of others) { const d = Math.abs(v[r] - prev[r]); c += 0.5 * d + (d > 7 ? 2 : 0); }
+          for (let x = 0; x < 4; x++) for (let y = x + 1; y < 4; y++) {
+            const a = roles[x], b = roles[y];
+            const i0 = mod(prev[a] - prev[b]), i1 = mod(v[a] - v[b]);
+            if (prev[a] !== v[a] && prev[b] !== v[b] && i0 === i1 && (i1 === 7 || i1 === 0)) c += 4;
+          }
+          if (prevChord === p.chord && others.every((r) => v[r] === prev[r])) c -= 1.5;
+        } else {
+          // a fresh phrase: start near the middle of each range
+          for (const r of others) c += 0.08 * Math.abs(v[r] - (RANGES[r][0] + RANGES[r][1]) / 2);
+        }
+        if (c < bs) { bs = c; best = { ...v }; }
+      };
+      rec(0);
+      if (!best) best = { S: p.mel, A: p.mel, T: p.mel, B: p.mel }; // cannot happen with sane ranges
+      for (const r of roles) {
+        const list = out[r];
+        const last = list[list.length - 1];
+        // inner voices hold a note while the chord stays and the melody moves on
+        if (r !== melRole && last && last.midi === best[r] && last.startU + last.lenU === p.startU && last.chord === p.chord) last.lenU += p.lenU;
+        else list.push({ startU: p.startU, lenU: p.lenU, midi: best[r], chord: p.chord });
+      }
+      prev = best; prevChord = p.chord; lastEnd = p.startU + p.lenU;
+    }
+    for (const r of roles) out[r].forEach((n) => delete n.chord);
+    return out;
+  }
+
+  // ---------- Main entry ----------
+  // notes: detected notes ({start, dur, midi}); opts: { timeSig, style, voicing ('pop'|'choir'), locked: {slot: chordId} }
+  function arrange(notes, opts) {
+    opts = opts || {};
+    const timeSig = opts.timeSig || '4/4';
+    const music = N.transcribe(notes, { timeSig });
+    if (!music.measures.length) return null;
+    const { mel, totalU } = melodyUnits(music);
+    const key = music.key;
+    const barUnits = music.barUnits;
+    const slotU = slotLength(timeSig, barUnits);
+    const style = STYLES[opts.style] ? opts.style : 'pop';
+    const ch = chooseChords(mel, { tonic: key.tonic, barUnits, slotU, totalU, style, locked: opts.locked });
+    const slots = ch.path.map((id, k) => ({ k, startU: k * slotU, endU: Math.min(totalU, (k + 1) * slotU), ...chordInfo(id, key), options: ch.options[k] }));
+    // join slots with the same chord into spans (a new span at every bar for readability)
+    const spans = [];
+    for (const s of slots) {
+      const last = spans[spans.length - 1];
+      if (last && last.id === s.id && s.startU % barUnits !== 0) { last.endU = s.endU; continue; }
+      spans.push({ ...s });
+    }
+    const mids = mel.map((n) => n.midi).sort((a, b) => a - b);
+    const median = mids[mids.length >> 1];
+    const ps = pieces(mel, spans);
+    const voicing = opts.voicing === 'choir' ? 'choir' : 'pop';
+    const melodyPart = { id: 'melody', role: 'melody', notes: mel.map((n) => ({ startU: n.startU, lenU: n.lenU, midi: n.midi, melIdx: n.idx })) };
+    let parts;
+    if (voicing === 'pop') {
+      const v = popVoices(ps, key.tonic);
+      parts = [
+        { ...melodyPart, name: 'Lead (you)' },
+        { id: 'high', role: 'harmony', name: 'High harmony', notes: v.hi },
+        { id: 'low', role: 'harmony', name: 'Low harmony', notes: v.lo },
+        { id: 'bass', role: 'bass', name: 'Bass', notes: bassLine(spans, barUnits, median < 55) },
+      ];
+    } else {
+      const melRole = median >= 62 ? 'S' : 'T';
+      const v = choirVoices(ps, melRole);
+      const NAMES = { S: 'Soprano', A: 'Alto', T: 'Tenor', B: 'Bass' };
+      parts = ['S', 'A', 'T', 'B'].map((r) => r === melRole
+        ? { ...melodyPart, name: NAMES[r] + ' (you)', voice: r }
+        : { id: r, role: r === 'B' ? 'bass' : 'harmony', name: NAMES[r], voice: r, notes: v[r] });
+    }
+    for (const p of parts) {
+      const ms = p.notes.map((n) => n.midi).sort((a, b) => a - b);
+      const med = ms.length ? ms[ms.length >> 1] : 60;
+      p.clef = p.voice === 'T' ? 'treble8' : p.voice === 'B' || med < 57 ? 'bass' : 'treble';
+    }
+    // Minor if the song settles on the vi chord (relative minor)
+    const lastId = slots.filter((s) => mel.some((n) => n.startU < s.endU && n.startU + n.lenU > s.startU)).pop()?.id;
+    const minor = lastId === 'vi' && (slots[0].id === 'vi' || mod(mel[mel.length - 1].midi - key.tonic) === 9);
+    const keyName = minor ? pretty(rootName(key.tonic + 9, key)) + ' minor' : pretty(key.name) + ' major';
+    return {
+      music, key, keyName, mode: minor ? 'minor' : 'major', bpm: music.bpm, eighth: music.eighth, timeSig, barUnits, slotU, totalU,
+      style, voicing, slots, spans, parts, mel,
+    };
+  }
+
+  // A score for musicxml.js (toScoreXML): every part laid out in bars, chord symbols over the first part
+  function toScore(arr, title) {
+    const parts = arr.parts.map((p) => {
+      const ev = [];
+      let pos = 0;
+      for (const n of p.notes) {
+        if (n.startU > pos) ev.push({ idx: -1, rest: true, units: n.startU - pos });
+        ev.push({ idx: 0, midi: n.midi, units: n.lenU });
+        pos = n.startU + n.lenU;
+      }
+      if (pos < arr.totalU) ev.push({ idx: -1, rest: true, units: arr.totalU - pos });
+      return { name: p.name, clef: p.clef, measures: N.layout(ev, arr.barUnits, arr.key) };
+    });
+    const chords = arr.spans.map((s) => ({ bar: Math.floor(s.startU / arr.barUnits), at: s.startU % arr.barUnits, step: s.step, alter: s.alter, kind: s.kind }));
+    return { title, key: arr.key, mode: arr.mode, timeSig: arr.timeSig, bpm: arr.bpm, barUnits: arr.barUnits, parts, chords };
+  }
+
+  const api = { arrange, toScore, chooseChords, fit, melodyUnits, STYLES, CHORDS, pretty };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.Harmony = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+(function () {
+  'use strict';
+  const E = window.HumEngine, H = window.Harmony;
+  const SR = 16000;
+  const $ = (id) => document.getElementById(id);
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); return true; } catch (e) { return false; } },
+  };
+
+  // ---------- Plan (Free / Pro preview), shared with the other modules ----------
+  const plan = {
+    isPro() { return store.get('plan') === 'pro' || store.get('smm-full-preview') === '1'; },
+    set(on) { store.set('plan', on ? 'pro' : null); store.set('smm-full-preview', on ? '1' : null); },
+  };
+  const maxSec = () => (plan.isPro() ? 300 : 10);
+  const fmtTime = (sec) => { sec = Math.max(0, Math.round(sec)); return sec < 60 ? sec + ' s' : Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); };
+  function refreshPlan() {
+    const pro = plan.isPro();
+    document.body.classList.toggle('is-pro', pro);
+    $('planBadge').textContent = pro ? 'Pro' : 'Free';
+    $('planBadge').classList.toggle('pro', pro);
+    $('planText').textContent = pro ? 'Whole songs up to 5 minutes, every style, choir parts, chord changes and exports.' : 'Sing up to 10 seconds with pop chords and pop harmonies.';
+    $('planBtn').textContent = pro ? 'Switch back to Free' : 'Try Pro';
+  }
+  $('planBtn').addEventListener('click', () => {
+    if (rec) return;
+    plan.set(!plan.isPro());
+    refreshPlan();
+    if (!plan.isPro() && (state.style !== 'pop' || state.voicing !== 'pop' || Object.keys(state.locked).length)) {
+      state.style = 'pop'; state.voicing = 'pop'; state.locked = {};
+      showSeg(); rearrange();
+      setNote('Back on Free: pop chords and pop harmonies.');
+    }
+  });
+  function needPro(what) {
+    if (plan.isPro()) return false;
+    setNote(`${what} is part of Pro. Press “Try Pro” at the top to preview it.`, true);
+    return true;
+  }
+  function setNote(msg, warn) { const s = $('setStatus'); s.textContent = msg || ''; s.className = 'status' + (warn ? ' err' : ''); }
+
+  // ---------- State ----------
+  const COLORS = [null, '#e07b28', '#1f9e6b', '#8a5bd6'];
+  const colorOf = (i) => (i === 0 ? cssVar('--accent') : COLORS[i]);
+  const state = {
+    samples: null, frames: [], notes: [], source: '', arr: null,
+    style: 'pop', voicing: 'pop', locked: {}, sel: -1,
+    mix: {}, // part id → { on, vol, solo }
+    leadSrc: 'voice', busy: false, playhead: null,
+  };
+
+  let ctx = null;
+  function audio() {
+    if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if (ctx.state === 'suspended') ctx.resume();
+    return ctx;
+  }
+
+  // ---------- Analysis ----------
+  async function run(samples, source) {
+    stopAll();
+    state.samples = samples; state.source = source; state.locked = {}; state.sel = -1;
+    const long = samples.length > SR * 20;
+    state.busy = true;
+    ['recBtn', 'sampleBtn', 'playBtn'].forEach((id) => ($(id).disabled = true));
+    if (long) { $('progress').hidden = false; $('progressBar').style.width = '0'; }
+    try {
+      state.frames = await E.trackPitchAsync(samples, SR, {}, (f) => {
+        if (long) { $('progressBar').style.width = Math.round(f * 100) + '%'; setStatus(`Finding notes… ${Math.round(f * 100)}%`); }
+      });
+    } finally {
+      state.busy = false;
+      $('progress').hidden = true;
+      ['recBtn', 'sampleBtn'].forEach((id) => ($(id).disabled = false));
+    }
+    state.notes = E.framesToNotes(state.frames, { autoTune: true, cleanup: 'medium' }).notes;
+    $('srcTag').textContent = source;
+    $('srcTag').classList.toggle('sample', source.startsWith('Example'));
+    $('rollWrap').scrollLeft = 0;
+    rearrange();
+  }
+
+  function rearrange() {
+    state.arr = state.notes.length >= 2
+      ? H.arrange(state.notes, { timeSig: $('timeSig').value, style: state.style, voicing: state.voicing, locked: state.locked })
+      : null;
+    buildTimeMap();
+    renderFacts(); renderChords(); renderMixer(); drawRoll(); renderSheet();
+    $('playBtn').disabled = !state.arr;
+  }
+
+  // Written time (eighth-note units) → seconds in the recording, so harmony lines up with your voice
+  let tmap = [];
+  function buildTimeMap() {
+    tmap = [];
+    if (!state.arr) return;
+    for (const m of state.arr.mel) tmap.push([m.startU, state.notes[m.idx].start]);
+  }
+  function uToSec(u) {
+    const a = state.arr;
+    if (!tmap.length) return u * (a ? a.eighth : 0.25);
+    if (u <= tmap[0][0]) return tmap[0][1] - (tmap[0][0] - u) * a.eighth;
+    for (let i = 1; i < tmap.length; i++) {
+      if (u <= tmap[i][0]) {
+        const [u0, t0] = tmap[i - 1], [u1, t1] = tmap[i];
+        return t0 + ((u - u0) / (u1 - u0)) * (t1 - t0);
+      }
+    }
+    const [ul, tl] = tmap[tmap.length - 1];
+    return tl + (u - ul) * a.eighth;
+  }
+
+  // ---------- Facts and chords ----------
+  function renderFacts() {
+    const a = state.arr;
+    $('facts').textContent = a ? `${a.keyName} · ${a.timeSig} · ♩ = ${a.bpm} · ${a.spans.length} chord${a.spans.length === 1 ? '' : 's'}` : '';
+  }
+  function renderChords() {
+    const box = $('chords');
+    box.textContent = '';
+    $('chordMenu').hidden = true;
+    const a = state.arr;
+    if (!a) {
+      const p = document.createElement('p'); p.className = 'empty'; p.style.margin = '0';
+      p.textContent = state.samples ? 'Not enough clear notes to harmonize. Sing a little louder or longer (at least a few notes).' : 'Sing or upload a melody to see its chords here.';
+      box.appendChild(p);
+      return;
+    }
+    a.spans.forEach((sp) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'chord';
+      b.dataset.k = sp.k;
+      const nm = document.createElement('b'); nm.textContent = sp.name;
+      const bar = Math.floor(sp.startU / a.barUnits) + 1;
+      const half = sp.startU % a.barUnits ? '½' : '';
+      const sm = document.createElement('small'); sm.textContent = 'bar ' + bar + half;
+      b.append(nm, sm);
+      if (state.locked[sp.k]) b.classList.add('locked');
+      if (state.sel === sp.k) b.classList.add('sel');
+      b.title = `${sp.name} (${sp.id}), bar ${bar}${half ? ', second half' : ''}`;
+      b.addEventListener('click', () => {
+        playChord(sp);
+        if (needPro('Changing chords')) return;
+        state.sel = state.sel === sp.k ? -1 : sp.k;
+        renderChords();
+      });
+      box.appendChild(b);
+    });
+    if (state.sel >= 0) openMenu(a.slots[state.sel]);
+  }
+  function openMenu(slot) {
+    const menu = $('chordMenu');
+    menu.textContent = '';
+    menu.hidden = false;
+    const a = state.arr;
+    const lbl = document.createElement('span'); lbl.className = 'lbl';
+    lbl.textContent = `Bar ${Math.floor(slot.startU / a.barUnits) + 1}${slot.startU % a.barUnits ? ' (second half)' : ''}, best fits first:`;
+    menu.appendChild(lbl);
+    const key = a.key;
+    slot.options.slice(0, 8).forEach((id) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'btn' + (id === slot.id ? ' cur' : '');
+      const name = chordName(id, key);
+      b.textContent = name;
+      b.title = id;
+      b.addEventListener('click', () => {
+        state.locked[slot.k] = id;
+        // the chord now covers this half and, if it was one chord, the whole bar
+        const half = slot.startU % a.barUnits === 0 && a.slotU < a.barUnits ? slot.k + 1 : -1;
+        if (half >= 0 && a.slots[half] && a.slots[half].id === slot.id && !state.locked[half]) state.locked[half] = id;
+        rearrange();
+        state.sel = slot.k; renderChords();
+        playChord(state.arr.slots[slot.k]);
+      });
+      menu.appendChild(b);
+    });
+    if (state.locked[slot.k]) {
+      const r = document.createElement('button');
+      r.type = 'button'; r.className = 'btn'; r.textContent = 'Let the app choose';
+      r.addEventListener('click', () => { delete state.locked[slot.k]; delete state.locked[slot.k + 1]; rearrange(); });
+      menu.appendChild(r);
+    }
+  }
+  function chordName(id, key) {
+    const c = H.CHORDS.find((x) => x.id === id);
+    const pc = (key.tonic + c.deg) % 12;
+    const names = c.flat || key.acc < 0 ? ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B'] : ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+    return names[pc] + (c.q === 'min' ? 'm' : '');
+  }
+  function chordVoicing(sp) {
+    // close position around middle C, root at the bottom of the bass
+    const notes = sp.pcs.map((pc) => 57 + ((pc - 57) % 12 + 12) % 12).sort((x, y) => x - y);
+    return { bass: 36 + ((sp.root - 36) % 12 + 12) % 12, chord: notes };
+  }
+  function playChord(sp) {
+    stopAll();
+    const ac = audio(), t = ac.currentTime + 0.03;
+    const v = chordVoicing(sp);
+    [v.bass, ...v.chord].forEach((m) => piano(ac, m, t, 0.9, 0.5));
+  }
+  function highlightChord(u) {
+    const a = state.arr;
+    let k = -1;
+    if (a && u !== null) { const sp = a.spans.find((s) => u >= s.startU && u < s.endU); if (sp) k = sp.k; }
+    document.querySelectorAll('#chords .chord').forEach((el) => el.classList.toggle('on', +el.dataset.k === k));
+  }
+
+  // ---------- Mixer ----------
+  function renderMixer() {
+    const box = $('mixer');
+    box.textContent = '';
+    const a = state.arr;
+    if (!a) return;
+    const rows = a.parts.map((p, i) => ({ id: p.id, name: p.name, color: colorOf(i), lead: p.role === 'melody' }));
+    rows.push({ id: 'piano', name: 'Piano chords', color: cssVar('--track') });
+    rows.forEach((r) => {
+      const m = state.mix[r.id] || (state.mix[r.id] = { on: true, vol: r.id === 'piano' ? 0.6 : r.lead ? 0.9 : 0.75, solo: false });
+      const row = document.createElement('div'); row.className = 'mix-row';
+      const dot = document.createElement('span'); dot.className = 'dot'; dot.style.background = r.color;
+      const lab = document.createElement('label');
+      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = m.on;
+      cb.addEventListener('change', () => { m.on = cb.checked; applyMix(); drawRoll(); });
+      lab.append(cb, document.createTextNode(r.name));
+      let extra = document.createElement('span');
+      if (r.lead) {
+        extra = document.createElement('select');
+        extra.setAttribute('aria-label', 'Sound of your melody');
+        [['voice', 'Your recording'], ['piano', 'Piano']].forEach(([v, t]) => { const o = document.createElement('option'); o.value = v; o.textContent = t; extra.appendChild(o); });
+        extra.value = state.leadSrc;
+        extra.addEventListener('change', () => { state.leadSrc = extra.value; if (player) play(currentSec()); });
+      }
+      const vol = document.createElement('input'); vol.type = 'range'; vol.min = 0; vol.max = 1; vol.step = 0.05; vol.value = m.vol; vol.className = 'wide';
+      vol.setAttribute('aria-label', r.name + ' volume');
+      vol.addEventListener('input', () => { m.vol = +vol.value; applyMix(); });
+      const solo = document.createElement('button'); solo.type = 'button'; solo.className = 'btn'; solo.textContent = 'Solo';
+      solo.setAttribute('aria-pressed', String(m.solo));
+      solo.addEventListener('click', () => {
+        const was = m.solo;
+        Object.values(state.mix).forEach((x) => (x.solo = false));
+        m.solo = !was;
+        renderMixer(); applyMix(); drawRoll();
+      });
+      row.append(dot, lab, extra, vol, solo);
+      box.appendChild(row);
+    });
+  }
+  function level(id) {
+    const m = state.mix[id];
+    if (!m) return 0;
+    const anySolo = Object.values(state.mix).some((x) => x.solo);
+    if (anySolo) return m.solo ? m.vol : 0;
+    return m.on ? m.vol : 0;
+  }
+  function applyMix() {
+    if (!player) return;
+    const lead = state.arr.parts[0].id;
+    for (const [id, g] of Object.entries(player.gains)) g.gain.setTargetAtTime(level(id === 'lead-voice' ? lead : id), audio().currentTime, 0.03);
+  }
+
+  // ---------- Sound ----------
+  function piano(ac, midi, when, len, vel, list) {
+    const nodes = window.Piano.note(ac, midi, when, len, vel);
+    (list || active).push(...nodes);
+  }
+  // A soft "ooh" choir voice: two slightly detuned saws, a vowel-like filter, gentle vibrato
+  function ooh(ac, dest, midi, when, len, list) {
+    const f = 440 * Math.pow(2, (midi - 69) / 12);
+    const end = when + Math.max(0.12, len);
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0, when);
+    g.gain.linearRampToValueAtTime(0.11, when + 0.07);
+    g.gain.setTargetAtTime(0.085, when + 0.07, 0.2);
+    g.gain.setTargetAtTime(0, end, 0.06);
+    const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = Math.min(2200, Math.max(650, f * 2.6)); lp.Q.value = 0.8;
+    const pk = ac.createBiquadFilter(); pk.type = 'peaking'; pk.frequency.value = 420; pk.Q.value = 1.4; pk.gain.value = 5;
+    const lfo = ac.createOscillator(); lfo.frequency.value = 5.2;
+    const lfoG = ac.createGain(); lfoG.gain.setValueAtTime(0, when); lfoG.gain.linearRampToValueAtTime(f * 0.004, when + 0.35);
+    lfo.connect(lfoG);
+    const out = [lfo];
+    [-5, 5].forEach((cents) => {
+      const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.detune.value = cents;
+      lfoG.connect(o.frequency);
+      o.connect(lp);
+      o.start(when); o.stop(end + 0.4);
+      out.push(o);
+    });
+    lp.connect(pk); pk.connect(g); g.connect(dest);
+    lfo.start(when); lfo.stop(end + 0.4);
+    if (list) list.push(...out);
+    return out;
+  }
+
+  // Everything that sounds, as a list of timed events
+  function eventsFrom(a, includeLeadPiano) {
+    const ev = [];
+    a.parts.forEach((p, i) => {
+      if (p.role === 'melody') {
+        if (includeLeadPiano) p.notes.forEach((n) => { const sn = state.notes[n.melIdx]; ev.push({ t: sn.start, len: sn.dur, midi: n.midi, kind: 'leadPiano', part: p.id }); });
+        return;
+      }
+      p.notes.forEach((n) => {
+        const t = uToSec(n.startU), e = uToSec(n.startU + n.lenU);
+        ev.push({ t, len: Math.max(0.1, e - t - 0.04), midi: n.midi, kind: 'ooh', part: p.id });
+      });
+    });
+    // piano accompaniment pattern for the chord style
+    const beatU = a.timeSig === '6/8' ? 3 : 2;
+    for (const sp of a.spans) {
+      const v = chordVoicing(sp);
+      for (let u = sp.startU; u < sp.endU; u += a.style === 'ballad' ? 1 : beatU) {
+        const t = uToSec(u);
+        const inBar = u % a.barUnits;
+        if (a.style === 'ballad') {
+          // a bass note on the bar, then the chord broken into eighths
+          const step = (u - sp.startU);
+          if (step === 0 || inBar === 0) ev.push({ t, len: uToSec(Math.min(sp.endU, u + a.barUnits)) - t, midi: v.bass, kind: 'piano', vel: 0.55, part: 'piano' });
+          const arp = [v.chord[0], v.chord[1], v.chord[2], v.chord[1] + 12, v.chord[2], v.chord[1]];
+          ev.push({ t, len: (uToSec(u + 2) - t), midi: arp[step % arp.length], kind: 'piano', vel: 0.3, part: 'piano' });
+        } else {
+          const strong = inBar === 0 || (a.barUnits === 8 && inBar === 4);
+          const len = uToSec(Math.min(sp.endU, u + beatU)) - t;
+          if (strong) ev.push({ t, len: len * 1.8, midi: a.style === 'simple' && inBar !== 0 ? v.bass + 7 : v.bass, kind: 'piano', vel: 0.55, part: 'piano' });
+          v.chord.forEach((m) => ev.push({ t, len: len * 0.85, midi: m, kind: 'piano', vel: strong ? 0.3 : 0.22, part: 'piano' }));
+        }
+      }
+    }
+    return ev.sort((x, y) => x.t - y.t);
+  }
+
+  let player = null;
+  let active = [];
+  function currentSec() { return player ? audio().currentTime - player.t0 : 0; }
+  function play(fromSec) {
+    if (!state.arr) return;
+    stopAll();
+    const ac = audio();
+    const a = state.arr;
+    const comp = ac.createDynamicsCompressor(); comp.threshold.value = -12; comp.ratio.value = 3; comp.connect(ac.destination);
+    const gains = {};
+    a.parts.forEach((p) => { const g = ac.createGain(); g.gain.value = level(p.id); g.connect(comp); gains[p.id] = g; });
+    const start = Math.max(0, fromSec || 0);
+    const first = state.notes[0].start;
+    const begin = start || Math.max(0, first - 0.3);
+    const t0 = ac.currentTime + 0.1 - begin;
+    if (state.leadSrc === 'voice' && state.samples) {
+      const buf = ac.createBuffer(1, state.samples.length, SR);
+      buf.copyToChannel(state.samples, 0);
+      const src = ac.createBufferSource(); src.buffer = buf;
+      const g = ac.createGain(); g.gain.value = level(a.parts[0].id); g.connect(comp);
+      gains['lead-voice'] = g;
+      src.connect(g); src.start(t0 + begin, begin);
+      active.push(src);
+    }
+    const events = eventsFrom(a, state.leadSrc === 'piano').filter((e) => e.t >= begin - 0.01);
+    const end = Math.max(...events.map((e) => e.t + e.len), state.samples ? state.samples.length / SR : 0);
+    player = { t0, gains, events, i: 0, end };
+    // schedule a little ahead of time, so long songs do not create every sound at once
+    const pump = () => {
+      if (!player) return;
+      const horizon = ac.currentTime + 1.2;
+      while (player.i < events.length && t0 + events[player.i].t < horizon) {
+        const e = events[player.i++];
+        const when = Math.max(ac.currentTime, t0 + e.t);
+        if (e.kind === 'ooh') ooh(ac, gains[e.part], e.midi, when, e.len, active);
+        else if (e.kind === 'leadPiano') { const v = level(e.part); if (v > 0) piano(ac, e.midi, when, e.len, v); }
+        else { const v = level('piano'); if (v > 0) piano(ac, e.midi, when, e.len, e.vel * v * 1.4); }
+      }
+    };
+    pump();
+    player.timer = setInterval(pump, 200);
+    const step = () => {
+      if (!player) return;
+      const t = ac.currentTime - t0;
+      if (t > end + 0.3) { stopAll(); return; }
+      state.playhead = t;
+      highlightChord(secToU(t));
+      followRoll(t);
+      drawRoll();
+      player.raf = requestAnimationFrame(step);
+    };
+    player.raf = requestAnimationFrame(step);
+    $('playBtn').textContent = 'Restart';
+  }
+  function secToU(t) {
+    if (!state.arr) return null;
+    let lo = 0, hi = state.arr.totalU;
+    for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (uToSec(mid) < t) lo = mid; else hi = mid; }
+    return lo;
+  }
+  function stopAll() {
+    if (player) { clearInterval(player.timer); cancelAnimationFrame(player.raf); }
+    player = null;
+    active.forEach((n) => { try { n.stop(); } catch (e) {} });
+    active = [];
+    state.playhead = null;
+    highlightChord(null);
+    $('playBtn').textContent = 'Play';
+    drawRoll();
+  }
+  $('playBtn').addEventListener('click', () => play(0));
+  $('stopBtn').addEventListener('click', stopAll);
+
+  // ---------- Piano roll ----------
+  function cssVar(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+  let rollQueued = false;
+  function queueRoll() { if (!rollQueued) { rollQueued = true; requestAnimationFrame(() => { rollQueued = false; drawRoll(); }); } }
+  const PPS = 70;
+  function rollGeometry() {
+    const a = state.arr;
+    const dur = a ? Math.max(uToSec(a.totalU), state.samples ? state.samples.length / SR : 0) : 10;
+    const W = $('rollWrap').clientWidth;
+    const left = 44, right = 8;
+    const pps = dur <= 12 ? (W - left - right) / dur : PPS;
+    return { dur, W, left, right, pps, fullW: Math.ceil(left + right + dur * pps) };
+  }
+  function followRoll(t) {
+    const g = rollGeometry();
+    if ($('viewRoll').hidden || g.dur <= 12) return;
+    const wrap = $('rollWrap');
+    const px = g.left + t * g.pps;
+    if (px < wrap.scrollLeft + g.left || px > wrap.scrollLeft + wrap.clientWidth - 40) wrap.scrollLeft = px - 80;
+  }
+  function drawRoll() {
+    const cv = $('roll'), wrap = $('rollWrap');
+    const dpr = window.devicePixelRatio || 1;
+    const geo = rollGeometry();
+    const W = geo.W, H = cv.clientHeight;
+    cv.width = W * dpr; cv.height = H * dpr;
+    const g = cv.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.fillStyle = cssVar('--surface'); g.fillRect(0, 0, W, H);
+    const a = state.arr;
+    const col = { line: cssVar('--line'), black: cssVar('--key-black'), muted: cssVar('--muted'), ink: cssVar('--ink'), surface: cssVar('--surface') };
+    const all = a ? a.parts.flatMap((p) => p.notes.map((n) => n.midi)) : [];
+    let lo = all.length ? Math.min(...all) - 1 : 48, hi = all.length ? Math.max(...all) + 1 : 72;
+    if (hi - lo < 14) { const c = (hi + lo) / 2; lo = Math.floor(c - 7); hi = Math.ceil(c + 7); }
+    const top = 22;
+    const rowH = (H - top) / (hi - lo + 1);
+    $('rollSpacer').style.width = geo.fullW + 'px';
+    cv.style.width = W + 'px';
+    const off = Math.min(wrap.scrollLeft, Math.max(0, geo.fullW - W));
+    const x = (t) => geo.left + t * geo.pps - off;
+    const y = (m) => H - (m - lo + 0.5) * rowH;
+    g.font = `500 10px ${cssVar('--f-mono') || 'monospace'}`;
+    g.textBaseline = 'middle';
+    for (let m = lo; m <= hi; m++) {
+      const black = [1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12);
+      if (black) { g.fillStyle = col.black; g.fillRect(geo.left, y(m) - rowH / 2, W, rowH); }
+      if (m % 12 === 0) { g.strokeStyle = col.line; g.beginPath(); g.moveTo(geo.left, y(m) + rowH / 2); g.lineTo(W, y(m) + rowH / 2); g.stroke(); }
+    }
+    if (a) {
+      // chord band and bar lines
+      g.font = `700 12px ${cssVar('--f-display') || 'sans-serif'}`;
+      a.spans.forEach((sp, i) => {
+        const x0 = x(uToSec(sp.startU)), x1 = x(uToSec(sp.endU));
+        if (x1 < geo.left || x0 > W) return;
+        g.fillStyle = i % 2 ? col.black : col.surface;
+        g.fillRect(x0, 0, x1 - x0, top - 2);
+        g.fillStyle = col.ink;
+        g.fillText(sp.name, Math.max(x0, geo.left) + 4, top / 2);
+        g.strokeStyle = col.line;
+        g.beginPath(); g.moveTo(x0, 0); g.lineTo(x0, H); g.stroke();
+      });
+      const anySolo = Object.values(state.mix).some((m) => m.solo);
+      // harmony parts first, your melody on top
+      [...a.parts.keys()].reverse().forEach((pi) => {
+        const p = a.parts[pi];
+        const heard = level(p.id) > 0 || (!anySolo && !state.mix[p.id]);
+        g.fillStyle = colorOf(pi);
+        g.globalAlpha = heard ? (pi === 0 ? 1 : 0.85) : 0.18;
+        for (const n of p.notes) {
+          let t0, t1;
+          if (p.role === 'melody') { const sn = state.notes[n.melIdx]; t0 = sn.start; t1 = sn.start + sn.dur; } else { t0 = uToSec(n.startU); t1 = uToSec(n.startU + n.lenU) - 0.03; }
+          const bx = x(t0), bw = Math.max(3, x(t1) - bx);
+          if (bx + bw < geo.left || bx > W) continue;
+          g.beginPath();
+          const r = Math.min(4, rowH / 2);
+          if (g.roundRect) g.roundRect(bx, y(n.midi) - rowH * 0.42, bw, rowH * 0.84, r); else g.rect(bx, y(n.midi) - rowH * 0.42, bw, rowH * 0.84);
+          g.fill();
+        }
+      });
+      g.globalAlpha = 1;
+    }
+    // note names stay put on the left
+    g.fillStyle = col.surface; g.fillRect(0, top, geo.left, H - top);
+    g.font = `500 10px ${cssVar('--f-mono') || 'monospace'}`;
+    for (let m = lo; m <= hi; m++) {
+      const black = [1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12);
+      if (m % 12 === 0 || m === lo || m === hi || (rowH >= 13 && !black)) { g.fillStyle = m % 12 === 0 ? col.ink : col.muted; g.fillText(E.midiToName(m), 6, y(m)); }
+    }
+    if (state.playhead !== null) { g.strokeStyle = col.ink; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x(state.playhead), 0); g.lineTo(x(state.playhead), H); g.stroke(); g.lineWidth = 1; }
+  }
+  $('rollWrap').addEventListener('scroll', queueRoll, { passive: true });
+
+  // ---------- Sheet music ----------
+  let osmd = null, sheetFor = null;
+  function scoreXml() {
+    const title = state.source.startsWith('Example') ? 'Example tune with harmony' : 'My song with harmony';
+    return window.MusicXML.toScoreXML(H.toScore(state.arr, title), { date: new Date() });
+  }
+  async function renderSheet() {
+    if ($('viewSheet').hidden) return;
+    const host = $('score');
+    if (!state.arr) { host.innerHTML = '<p class="status" style="padding:16px">Sing a melody to see the parts written out.</p>'; sheetFor = null; return; }
+    if (sheetFor === state.arr) return;
+    sheetFor = state.arr;
+    if (!window.opensheetmusicdisplay) { host.innerHTML = '<p class="status" style="padding:16px">The sheet music library could not load. Check your internet connection and reload the page.</p>'; return; }
+    host.textContent = '';
+    try {
+      osmd = new opensheetmusicdisplay.OpenSheetMusicDisplay(host, { backend: 'svg', autoResize: true, drawTitle: false, drawPartNames: true });
+      await osmd.load(scoreXml());
+      osmd.zoom = host.clientWidth < 560 ? 0.6 : 0.8;
+      osmd.render();
+    } catch (e) {
+      console.error(e);
+      host.innerHTML = '<p class="status" style="padding:16px">The sheet music could not be drawn. Playback still works.</p>';
+    }
+  }
+  function showTab(which) {
+    const sheet = which === 'sheet';
+    $('tabRoll').setAttribute('aria-selected', String(!sheet));
+    $('tabSheet').setAttribute('aria-selected', String(sheet));
+    $('viewRoll').hidden = sheet; $('viewSheet').hidden = !sheet;
+    store.set('harmony-view', which);
+    if (sheet) renderSheet(); else drawRoll();
+  }
+  $('tabRoll').addEventListener('click', () => showTab('roll'));
+  $('tabSheet').addEventListener('click', () => showTab('sheet'));
+
+  // ---------- Settings ----------
+  const NAMES = { ballad: 'The Ballad style', simple: 'The Three chords style', choir: 'The Choir (SATB) arrangement' };
+  function showSeg() {
+    document.querySelectorAll('#styleSeg button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === state.style)));
+    document.querySelectorAll('#voiceSeg button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === state.voicing)));
+  }
+  document.querySelectorAll('#styleSeg button').forEach((b) => b.addEventListener('click', () => {
+    if (b.dataset.v === state.style) return;
+    if (b.hasAttribute('data-pro') && needPro(NAMES[b.dataset.v])) return;
+    stopAll();
+    state.style = b.dataset.v; state.locked = {}; state.sel = -1;
+    showSeg(); rearrange();
+    setNote(b.dataset.v === 'ballad' ? 'Ballad: more chord colours (ii, iii) and gentle broken-chord piano.' : b.dataset.v === 'simple' ? 'Three chords: only I, IV and V, like a folk or campfire song.' : 'Pop: the chords of most pop hits, with a steady piano pulse.');
+  }));
+  document.querySelectorAll('#voiceSeg button').forEach((b) => b.addEventListener('click', () => {
+    if (b.dataset.v === state.voicing) return;
+    if (b.hasAttribute('data-pro') && needPro(NAMES[b.dataset.v])) return;
+    stopAll();
+    state.voicing = b.dataset.v;
+    showSeg(); rearrange();
+    setNote(state.voicing === 'choir' ? 'Choir: four parts, written like a hymn or choir arrangement.' : 'Pop harmonies: a high and a low backing vocal around you, plus bass.');
+  }));
+  $('timeSig').addEventListener('change', () => { stopAll(); state.locked = {}; state.sel = -1; rearrange(); });
+
+  // ---------- Exports (Pro) ----------
+  const stamp = () => new Date().toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-');
+  async function saveFile(bytes, name, type, claudeName) {
+    const ex = $('exportStatus');
+    let dl = null;
+    if (window.claude && typeof window.claude.use === 'function') { try { dl = await window.claude.use('downloads'); } catch (e) { dl = null; } }
+    if (dl) {
+      try { await dl.save({ filename: claudeName || name, data: new Blob([bytes]) }); return true; }
+      catch (e) { ex.textContent = e && e.code === 'declined' ? 'Cancelled.' : 'Saving files isn’t available in this view. Open the app in your browser to export.'; return false; }
+    }
+    const url = URL.createObjectURL(new Blob([bytes], { type }));
+    const link = document.createElement('a'); link.href = url; link.download = name;
+    document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    return true;
+  }
+  $('exportBtn').addEventListener('click', async () => {
+    if (needPro('Exporting sheet music') || !state.arr) return;
+    const base = 'song-with-harmony-' + stamp();
+    const ok = await saveFile(window.MusicXML.xmlToMXL(scoreXml()), base + '.mxl', 'application/vnd.recordare.musicxml', base + '.mxl.zip');
+    if (ok) $('exportStatus').textContent = window.claude ? 'Saved. Rename it to end in .mxl, then open it in your notation app.' : `Downloaded ${base}.mxl with all ${state.arr.parts.length} parts and the chord names.`;
+  });
+  $('practiceBtn').addEventListener('click', () => {
+    if (needPro('Choir Practice with your harmonies') || !state.arr) return;
+    const ok = store.set('smm-practice-score', JSON.stringify({ xml: scoreXml(), name: 'My song with harmony' }));
+    if (ok) location.href = 'practice.html?from=harmony';
+    else $('exportStatus').textContent = 'This song is too big to pass along directly. Export it as .mxl, then open that file in Choir Practice.';
+  });
+  $('wavBtn').addEventListener('click', async () => {
+    if (needPro('Downloading the mix') || !state.arr) return;
+    const ex = $('exportStatus');
+    ex.textContent = 'Mixing…';
+    $('wavBtn').disabled = true;
+    try {
+      const rate = 32000;
+      const a = state.arr;
+      const events = eventsFrom(a, state.leadSrc === 'piano');
+      const dur = Math.max(...events.map((e) => e.t + e.len), state.samples.length / SR) + 1;
+      const off = new OfflineAudioContext(1, Math.ceil(dur * rate), rate);
+      const comp = off.createDynamicsCompressor(); comp.threshold.value = -12; comp.ratio.value = 3; comp.connect(off.destination);
+      const gains = {};
+      a.parts.forEach((p) => { const g = off.createGain(); g.gain.value = level(p.id); g.connect(comp); gains[p.id] = g; });
+      if (state.leadSrc === 'voice') {
+        const buf = off.createBuffer(1, state.samples.length, SR); buf.copyToChannel(state.samples, 0);
+        const src = off.createBufferSource(); src.buffer = buf;
+        const g = off.createGain(); g.gain.value = level(a.parts[0].id); src.connect(g); g.connect(comp); src.start(0);
+      }
+      for (const e of events) {
+        if (e.kind === 'ooh') ooh(off, gains[e.part], e.midi, e.t, e.len);
+        else if (e.kind === 'leadPiano') { const v = level(e.part); if (v > 0) window.Piano.note(off, e.midi, e.t, e.len, v); }
+        else { const v = level('piano'); if (v > 0) window.Piano.note(off, e.midi, e.t, e.len, e.vel * v * 1.4); }
+      }
+      const out = await off.startRendering();
+      const base = 'song-with-harmony-' + stamp();
+      if (await saveFile(wav(out.getChannelData(0), rate), base + '.wav', 'audio/wav')) ex.textContent = `Downloaded ${base}.wav (the mix as you set it above).`;
+    } catch (e) {
+      console.error(e);
+      ex.textContent = 'The mix could not be made in this browser.';
+    } finally { $('wavBtn').disabled = false; }
+  });
+  function wav(data, rate) {
+    let pk = 0; for (let i = 0; i < data.length; i++) pk = Math.max(pk, Math.abs(data[i]));
+    const k = pk > 0.98 ? 0.98 / pk : 1;
+    const buf = new ArrayBuffer(44 + data.length * 2), v = new DataView(buf);
+    const s = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+    s(0, 'RIFF'); v.setUint32(4, 36 + data.length * 2, true); s(8, 'WAVE'); s(12, 'fmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true);
+    v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); s(36, 'data'); v.setUint32(40, data.length * 2, true);
+    for (let i = 0; i < data.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, data[i] * k)) * 32767, true);
+    return new Uint8Array(buf);
+  }
+
+  // ---------- Recording (same as Hum to Piano) ----------
+  const statusEl = $('status');
+  function setStatus(msg, err) { statusEl.textContent = msg; statusEl.classList.toggle('err', !!err); }
+  async function toMono16k(audioBuffer) {
+    const len = Math.ceil(Math.min(audioBuffer.duration, maxSec()) * SR);
+    const off = new OfflineAudioContext(1, Math.max(1, len), SR);
+    const src = off.createBufferSource(); src.buffer = audioBuffer; src.connect(off.destination); src.start();
+    const s = (await off.startRendering()).getChannelData(0);
+    let pk = 0; for (let i = 0; i < s.length; i++) pk = Math.max(pk, Math.abs(s[i]));
+    const out = new Float32Array(s.length), k = pk > 0 ? 0.9 / pk : 1;
+    for (let i = 0; i < s.length; i++) out[i] = s[i] * k;
+    return out;
+  }
+  const doneMsg = () => state.arr
+    ? `Found ${state.notes.length} notes in ${state.arr.keyName}. Press Play to hear your melody with harmony.`
+    : 'Not enough clear notes found. Try singing louder or closer to the microphone.';
+  $('fileIn').addEventListener('change', async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    setStatus('Reading ' + file.name + '…');
+    try {
+      const decoded = await audio().decodeAudioData(await file.arrayBuffer());
+      const cut = decoded.duration > maxSec() + 0.5;
+      await run(await toMono16k(decoded), file.name + (cut ? ` (first ${fmtTime(maxSec())})` : ''));
+      setStatus(doneMsg() + (!cut ? '' : plan.isPro() ? ' Pro uses the first 5 minutes.' : ` Free uses the first ${fmtTime(maxSec())}. Pro takes whole songs up to 5 minutes.`), !state.arr);
+    } catch (err) {
+      console.error(err);
+      setStatus("That file couldn't be read as audio. Try an .m4a, .mp3 or .wav voice memo.", true);
+    }
+    e.target.value = '';
+  });
+  let rec = null;
+  async function startRec() {
+    const ac = audio();
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); }
+    catch (err) { setStatus("The microphone isn't available here. Record a voice memo on your phone and use “Upload a recording” instead.", true); return; }
+    stopAll();
+    const srcNode = ac.createMediaStreamSource(stream);
+    const proc = ac.createScriptProcessor(4096, 1, 1);
+    const chunks = [];
+    const sink = ac.createGain(); sink.gain.value = 0;
+    proc.onaudioprocess = (ev) => {
+      const d = ev.inputBuffer.getChannelData(0);
+      chunks.push(new Float32Array(d));
+      let en = 0; for (let i = 0; i < d.length; i++) en += d[i] * d[i];
+      $('meter').style.width = Math.min(100, Math.sqrt(en / d.length) * 400) + '%';
+    };
+    srcNode.connect(proc); proc.connect(sink); sink.connect(ac.destination);
+    const t0 = performance.now();
+    rec = { stream, srcNode, proc, sink, chunks, rate: ac.sampleRate, timer: 0 };
+    $('recBtn').classList.add('live'); $('recBtn').setAttribute('aria-label', 'Stop recording'); $('recLabel').textContent = 'Stop';
+    const limit = maxSec();
+    setStatus('Sing your melody. Tap Stop when you are done.');
+    const tick = () => {
+      if (!rec) return;
+      const el = (performance.now() - t0) / 1000;
+      $('ring').style.strokeDashoffset = String(320.4 * (1 - Math.min(1, el / limit)));
+      $('recTitle').textContent = `Listening… ${fmtTime(limit - el)} left`;
+      if (el >= limit) { rec.hitLimit = true; stopRec(); return; }
+      rec.timer = requestAnimationFrame(tick);
+    };
+    rec.timer = requestAnimationFrame(tick);
+  }
+  async function stopRec() {
+    const r = rec; rec = null;
+    if (!r) return;
+    cancelAnimationFrame(r.timer);
+    r.proc.disconnect(); r.srcNode.disconnect(); r.sink.disconnect();
+    r.stream.getTracks().forEach((t) => t.stop());
+    $('recBtn').classList.remove('live'); $('recBtn').setAttribute('aria-label', 'Start recording'); $('recLabel').textContent = 'Record';
+    $('recTitle').textContent = 'Tap to sing again';
+    $('meter').style.width = '0'; $('ring').style.strokeDashoffset = '320.4';
+    const total = r.chunks.reduce((s, c) => s + c.length, 0);
+    const buf = audio().createBuffer(1, Math.max(1, total), r.rate);
+    const ch = buf.getChannelData(0);
+    let o = 0; for (const c of r.chunks) { ch.set(c, o); o += c.length; }
+    await run(await toMono16k(buf), 'Your recording, ' + fmtTime(total / r.rate));
+    setStatus(doneMsg() + (r.hitLimit && !plan.isPro() ? ' Free records 10 seconds. Try Pro to harmonize whole songs up to 5 minutes.' : ''), !state.arr);
+  }
+  $('recBtn').addEventListener('click', () => { if (state.busy) return; rec ? stopRec() : startRec(); });
+
+  // ---------- Example: a short pop tune, sung by the computer the way people really sing ----------
+  function exampleSing() {
+    const bpm = 104, q = 60 / bpm;
+    const seq = [[64, 1], [67, 1], [72, 1.5], [71, 0.5], [74, 1], [71, 1], [67, 2], [69, 1], [72, 1], [76, 1.5], [74, 0.5], [72, 1], [69, 1], [65, 2]];
+    const out = [];
+    let ph = 0, seed = 11;
+    const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+    for (let i = 0; i < SR * 0.3; i++) out.push(0);
+    seq.forEach(([m, b], i) => {
+      const total = Math.round(b * q * SR);
+      const len = Math.round(total * 0.88);
+      const drift = (rnd() - 0.5) * 0.3 - 0.1;
+      const scoop = -(0.4 + rnd() * 0.7);
+      for (let j = 0; j < len; j++) {
+        const t = j / SR;
+        const mm = m + drift + (t < 0.09 ? scoop * Math.pow(1 - t / 0.09, 2) : 0) + 0.3 * Math.sin(2 * Math.PI * 5.4 * t) * Math.min(1, t / 0.25);
+        ph += (2 * Math.PI * E.midiToFreq(mm)) / SR;
+        const env = Math.min(1, t / 0.03, (len - j) / SR / 0.05);
+        out.push(0.3 * env * (Math.sin(ph) + 0.4 * Math.sin(2 * ph) + 0.15 * Math.sin(3 * ph)) + 0.004 * (rnd() * 2 - 1));
+      }
+      for (let j = len; j < total; j++) out.push(0.004 * (rnd() * 2 - 1));
+      if (i === seq.length - 1) for (let j = 0; j < SR * 0.25; j++) out.push(0);
+    });
+    return Float32Array.from(out);
+  }
+  const EXAMPLE = 'Example: a 4-bar pop tune (computer-sung)';
+  $('sampleBtn').addEventListener('click', async () => { await run(exampleSing(), EXAMPLE); setStatus('Loaded the example. Sing your own melody any time.'); });
+
+  // ---------- Start ----------
+  refreshPlan();
+  showSeg();
+  if (store.get('harmony-view') === 'sheet') showTab('sheet');
+  run(exampleSing(), EXAMPLE);
+  let lastW = window.innerWidth;
+  window.addEventListener('resize', () => { drawRoll(); if (window.innerWidth !== lastW) { lastW = window.innerWidth; } });
+  if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', drawRoll);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(drawRoll);
+
+  // For automated tests
+  window.__harmony = { state, play, stopAll, uToSec, scoreXml, eventsFrom: () => eventsFrom(state.arr, true), active: () => active.length, player: () => player };
+})();
+</script>
+
+</body>
+</html>
