@@ -168,8 +168,9 @@ const url = (f) => 'file://' + path.join(__dirname, '..', 'docs', f);
   check('the pitch view shows them all', highRes.voiced > 300 && highRes.shown >= 0.97 * highRes.voiced, JSON.stringify({ voiced: highRes.voiced, shown: highRes.shown, rows: highRes.rows }));
   await page.click('#tabSheet');
   await page.waitForFunction(() => { const s = window.__hum.state; return s.sheetNotes.length && /whistle/.test(s.source); }, null, { timeout: 15000 });
-  const highSheet = await page.evaluate(() => { const s = window.__hum.state; return { evs: [].concat(...s.music.measures).length, drawn: s.sheetNotes.length, clef: s.music.clef }; });
+  const highSheet = await page.evaluate(() => { const s = window.__hum.state; return { evs: [].concat(...s.music.measures).length, drawn: s.sheetNotes.length, clef: s.music.clef, marks: [...document.querySelectorAll('#sheet text')].map((t) => t.textContent).join('') }; });
   check('the sheet music draws every whistle note, in the treble clef', highSheet.evs === highSheet.drawn && highSheet.clef === 'treble', JSON.stringify(highSheet));
+  check('very high notes are written under an 8va line', /8va/.test(highSheet.marks), highSheet.marks.slice(0, 60));
   await page.click('#tabRoll');
 
   // Level tips: a take that is far too quiet, or so loud it clips, gets a tip with the result

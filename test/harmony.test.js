@@ -113,6 +113,20 @@ const barSums = parts.map((p) => p.split('<measure').slice(1).map((m) => {
 }));
 ok(barSums.every((bars) => bars.length === barSums[0].length && bars.every((s) => s === a.barUnits)), 'every bar of every part adds up to a full bar');
 ok((xml.match(/<harmony>/g) || []).length === a.spans.length, 'one chord symbol per chord change');
+
+// 9. A whistled melody (up to G7): its very high passages go under 8va lines, in treble parts only
+const WHISTLE = [[79, 1], [84, 1], [88, 1], [91, 1], [96, 1], [100, 1], [103, 2], [100, 1], [96, 1], [91, 1], [84, 1], [79, 2]];
+for (const voicing of ['pop', 'choir']) {
+  const w = H.arrange(tune(WHISTLE, 120), { style: 'pop', voicing: voicing === 'choir' ? 'choir' : undefined });
+  const sc = H.toScore(w, 'Whistle');
+  const wx = MX.toScoreXML(sc).split('<part id=').slice(1);
+  const lines = wx.map((p) => [(p.match(/octave-shift type="down" size="8"/g) || []).length, (p.match(/octave-shift type="stop"/g) || []).length]);
+  const want = sc.parts.map((p) => (p.clef === 'treble' && [].concat(...p.measures).some((e) => !e.rest && +e.key.split('/')[1] >= 7) ? 1 : 0));
+  ok(lines.every(([a, b], i) => a === want[i] && b === a) && want[0] === 1, `whistled melody (${voicing}): one 8va line in each very high treble part, none elsewhere ` + JSON.stringify(lines));
+  const plain = MX.toScoreXML(sc, { ottava: false });
+  ok(!/octave-shift/.test(plain), `whistled melody (${voicing}): 8va lines can be left out`);
+}
+ok(!/octave-shift/.test(xml), 'an ordinary tune has no 8va lines');
 require('fs').mkdirSync(process.argv[2] || '/tmp/harmony-test', { recursive: true });
 require('fs').writeFileSync((process.argv[2] || '/tmp/harmony-test') + '/ballad.musicxml', xml);
 
