@@ -1,5 +1,5 @@
 // Choir practice: the parts a singer can pick, live pitch detection, and scoring.
-// Works in the browser and in Node (for tests). No dependencies.
+// Works in the browser and in Node (for tests). Uses the pitch finder in engine.js.
 //
 //   Practice.buildLines(score) -> [{ id, name, guess, notes, low, high, avg }]
 //     One singable line per voice part. A staff holding two voices (soprano and alto on one
@@ -135,65 +135,11 @@
     return raw.map((l) => ({ id: l.id, name: l.name, guess: l.guess, notes: l.notes, low: l.low, high: l.high, avg: l.avg, part: l.part, staff: l.staff }));
   }
 
-  // ---------- Live pitch detection (YIN on the latest bit of microphone sound) ----------
+  // ---------- Live pitch detection ----------
+  // The app's one pitch finder lives in engine.js (shared with Hum to Piano and Auto Harmony).
   function detector(sr, opts) {
-    opts = opts || {};
-    const minF = opts.minF || 70, maxF = opts.maxF || 1100;
-    const f = sr >= 32000 ? 2 : 1; // search at half rate when the rate is high: 4x less work
-    const sr2 = sr / f;
-    const win = Math.round(sr2 * 0.025);
-    const minTau = Math.max(2, Math.floor(sr2 / maxF)), maxTau = Math.ceil(sr2 / minF);
-    const need = (win + maxTau + 2) * f;
-    const d = new Float32Array(maxTau + 2);
-    const half = new Float32Array(win + maxTau + 2);
-    const fullWin = win * f;
-    function diffAt(buf, off, w, tau) {
-      let s = 0;
-      for (let i = 0; i < w; i++) { const x = buf[off + i] - buf[off + i + tau]; s += x * x; }
-      return s;
-    }
-    return {
-      need,
-      detect(buf) {
-        const off = buf.length - need;
-        if (off < 0) return { midi: null, rms: 0, conf: 0 };
-        let e = 0;
-        for (let i = 0; i < fullWin; i++) { const x = buf[off + i]; e += x * x; }
-        const rms = Math.sqrt(e / fullWin);
-        if (rms < 1e-4) return { midi: null, rms, conf: 0 };
-        let src = buf, o = off;
-        if (f === 2) {
-          for (let i = 0; i < half.length; i++) {
-            const j = off + 2 * i;
-            half[i] = 0.25 * (buf[j - 1] || 0) + 0.5 * buf[j] + 0.25 * (buf[j + 1] || 0);
-          }
-          src = half; o = 0;
-        }
-        for (let tau = 1; tau <= maxTau; tau++) d[tau] = diffAt(src, o, win, tau);
-        d[0] = 1;
-        let run = 0;
-        for (let tau = 1; tau <= maxTau; tau++) { run += d[tau]; d[tau] = run > 0 ? (d[tau] * tau) / run : 1; }
-        let tau = -1;
-        for (let t = minTau; t <= maxTau; t++) {
-          if (d[t] < 0.15) { while (t + 1 <= maxTau && d[t + 1] < d[t]) t++; tau = t; break; }
-        }
-        if (tau < 0) return { midi: null, rms, conf: 0 };
-        const conf = 1 - d[tau];
-        // Refine at full rate around the best period
-        const t0 = tau * f;
-        const lo = Math.max(2, t0 - 2 * f), hi = t0 + 2 * f;
-        let bt = lo, bv = Infinity;
-        const vals = [];
-        for (let t = lo; t <= hi; t++) { const v = diffAt(buf, off, fullWin, t); vals.push(v); if (v < bv) { bv = v; bt = t; } }
-        let period = bt;
-        const j = bt - lo;
-        if (j > 0 && j < vals.length - 1) {
-          const den = vals[j - 1] + vals[j + 1] - 2 * vals[j];
-          if (den > 0) period = bt + (vals[j - 1] - vals[j + 1]) / (2 * den);
-        }
-        return { midi: 69 + 12 * Math.log2(sr / period / 440), rms, conf };
-      },
-    };
+    const E = typeof module !== 'undefined' && module.exports ? require('./engine.js') : root.HumEngine;
+    return E.liveDetector(sr, opts);
   }
 
   // The sung pitch moved by whole octaves to sit nearest the written note, so a man singing
