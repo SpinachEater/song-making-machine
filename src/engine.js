@@ -1,4 +1,5 @@
-// Hum-to-notes engine: pitch detection (YIN) and note segmentation.
+// Hum-to-notes engine: pitch tracking (pYIN candidates and a best-path search) and note
+// finding the way vocal editors see a voice.
 // Works in the browser and in Node (for tests). No dependencies.
 (function (root) {
   'use strict';
