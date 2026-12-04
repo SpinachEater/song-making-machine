@@ -233,6 +233,9 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
 /*PLAN*/
 </script>
 <script>
+/*SONGS*/
+</script>
+<script>
 (function () {
   'use strict';
   const $ = (id) => document.getElementById(id);
@@ -623,12 +626,11 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
   });
 
   // ---------- Hand the music to Choir Practice ----------
-  $('practiceBtn').addEventListener('click', () => {
+  // It goes into My songs (src/songs.js), which holds scores of any size.
+  $('practiceBtn').addEventListener('click', async () => {
     if (!state.xml) return;
-    let ok = false;
-    try { localStorage.setItem('smm-practice-score', JSON.stringify({ xml: state.xml, name: state.score.title || 'Scanned score' })); ok = true; } catch (e) {}
-    if (ok) location.href = 'practice.html?from=photo';
-    else { $('practiceStatus').textContent = 'This score is too big to pass along directly. Export it as .mxl, then open that file in Choir Practice.'; $('practiceStatus').classList.add('err'); }
+    try { await window.Songs.send({ name: state.score.title || 'Scanned score', xml: state.xml, from: 'photo' }, 'practice.html'); }
+    catch (e) { $('practiceStatus').textContent = e.message; $('practiceStatus').classList.add('err'); }
   });
 
   // ---------- Playback (full version) ----------

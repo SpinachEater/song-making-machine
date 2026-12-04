@@ -126,7 +126,7 @@ function fakeSinger() {
   await page.goto('file://' + path.join(__dirname, '../docs/photo.html'));
   await page.setInputFiles('#xmlIn', fx('twinkle.mxl'));
   await page.waitForFunction(() => !document.getElementById('musicBody').hidden);
-  await Promise.all([page.waitForURL(/practice\.html\?from=photo/), page.click('#practiceBtn')]);
+  await Promise.all([page.waitForURL(/practice\.html\?song=/), page.click('#practiceBtn')]);
   await page.waitForSelector('#mix .mix-row');
   check('Photo to Sheet Music hands its music to Choir Practice', /Photo to Sheet Music/.test(await page.textContent('#musicStatus')));
 

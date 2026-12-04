@@ -19,6 +19,7 @@ const suites = [
   ['Choir Practice page', 'node', ['test/practice-page.test.js']],
   ['Auto Harmony page', 'node', ['test/harmony-page.test.js']],
   ['One Pro switch', 'node', ['test/plan-page.test.js']],
+  ['My songs and hand-offs', 'node', ['test/songs-page.test.js']],
 ];
 
 const only = process.argv.slice(2).map((s) => s.toLowerCase());

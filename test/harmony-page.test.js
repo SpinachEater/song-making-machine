@@ -86,7 +86,7 @@ const shots = process.argv[2];
 
   // Hand-off to Choir Practice
   await page.click('#practiceBtn');
-  await page.waitForURL(/practice\.html\?from=harmony/);
+  await page.waitForURL(/practice\.html\?song=/);
   await page.waitForFunction(() => window.__practice && window.__practice.state.lines && window.__practice.state.lines.length, null, { timeout: 15000 });
   const lines = await page.evaluate(() => window.__practice.state.lines.map((l) => l.name + ':' + l.notes.length));
   check('Choir Practice opens the four parts', lines.length === 4, lines.join(', '));
