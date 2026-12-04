@@ -75,6 +75,7 @@ header p { margin: 8px 0 0; color: var(--muted); max-width: 64ch; }
 label.btn input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .status { color: var(--muted); font-size: 0.95rem; }
 .status.err { color: var(--err); }
+.status.warn { color: var(--close); }
 .status.ok { color: var(--good); }
 .empty { color: var(--muted); border: 1.5px dashed var(--line); border-radius: 12px; padding: 24px 16px; text-align: center; }
 [hidden] { display: none !important; }
@@ -325,6 +326,9 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
 </script>
 <script>
 /*SONGS*/
+</script>
+<script>
+/*LEVEL*/
 </script>
 <script>
 /*PRACTICE*/
@@ -605,7 +609,7 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
     // Enough sound for the lowest notes the detector follows (about 50 ms; more on 96 kHz devices)
     an.fftSize = Math.min(32768, Math.pow(2, Math.ceil(Math.log2(det.need))));
     src.connect(an);
-    mic = { stream, src, an, buf: new Float32Array(an.fftSize), det, noise: 0.002, last: [] };
+    mic = { stream, src, an, buf: new Float32Array(an.fftSize), det, last: [] };
     return mic;
   }
   function closeMic() {
@@ -618,10 +622,21 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
     const s = state.session;
     if (!s || !mic) return;
     mic.an.getFloatTimeDomainData(mic.buf);
-    const r = mic.det.detect(mic.buf);
-    // A slowly adapting noise floor, so room noise is not taken for singing
-    if (r.rms < mic.noise) mic.noise = Math.max(0.0005, r.rms); else mic.noise += (r.rms - mic.noise) * 0.002;
-    const voiced = r.midi != null && r.rms > Math.max(0.004, mic.noise * 3) && r.midi > 29 && r.midi < 106; // F#1 to A7
+    // The detector tells singing from room noise itself (its own noise floor, which never rises
+    // into the voice: a floor that crept up during a long held phrase used to cut the voice off)
+    const r = mic.det.detect(mic.buf, ac.currentTime);
+    const voiced = r.midi != null && r.rms > 0.001 && r.midi > 29 && r.midi < 106; // F#1 to A7
+    // Level tips (src/level.js) from the sound that arrived since last time: too quiet, too loud, noisy
+    const fresh = Math.min(mic.buf.length, Math.round((ac.currentTime - (mic.fedAt == null ? ac.currentTime - 0.012 : mic.fedAt)) * ac.sampleRate));
+    mic.fedAt = ac.currentTime;
+    if (fresh > 0) mic.level.feed(mic.buf.subarray(mic.buf.length - fresh));
+    const tip = mic.level.read().tip;
+    if (tip !== s.levelTip) {
+      s.levelTip = tip;
+      const st = $('singStatus');
+      st.className = tip ? 'status warn' : 'status';
+      st.textContent = tip || 'Listening. Sing your part when the bars reach the line.';
+    }
     const when = ac.currentTime - (mic.det.need / 2) / ac.sampleRate - latency();
     const at = positionAt(when);
     if (!at) return;
@@ -786,7 +801,11 @@ dialog p { color: var(--muted); margin: 0 0 12px; }
     updateSpeedText(k);
     pump();
     s.timers.push(setInterval(pump, 200));
-    if (withMic) s.timers.push(setInterval(() => { listenOnce(); }, 12), setInterval(() => scoreDue(false), 100));
+    if (withMic) {
+      mic.det.reset(); // a new take: the pitch line starts afresh
+      mic.level = MicLevel.meter(ac.sampleRate); mic.fedAt = null; s.levelTip = null;
+      s.timers.push(setInterval(() => { listenOnce(); }, 12), setInterval(() => scoreDue(false), 100));
+    }
     state.latest = fromBeat != null ? state.latest : new Map();
     $('stopBtn').disabled = false;
     $('singBtn').disabled = $('listenBtn').disabled = true;

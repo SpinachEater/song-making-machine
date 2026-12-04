@@ -172,6 +172,18 @@ const url = (f) => 'file://' + path.join(__dirname, '..', 'docs', f);
   check('the sheet music draws every whistle note, in the treble clef', highSheet.evs === highSheet.drawn && highSheet.clef === 'treble', JSON.stringify(highSheet));
   await page.click('#tabRoll');
 
+  // Level tips: a take that is far too quiet, or so loud it clips, gets a tip with the result
+  const take = require('./singers.js').take(1);
+  for (const [name, k, want] of [['quiet', 0.01, /very quiet/], ['loud', 4, /so loud that it distorted/]]) {
+    const x = take.samples.map((s) => Math.max(-1, Math.min(1, s * k)));
+    const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hum-level-')), `take-${name}.wav`);
+    fs.writeFileSync(f, require('../src/tune.js').wav(x, take.sr));
+    await page.setInputFiles('#fileIn', f);
+    await page.waitForFunction((n) => new RegExp(n).test(window.__hum.state.source) && !window.__hum.state.busy && !/Reading/.test(document.getElementById('status').textContent), `take-${name}`, { timeout: 30000 });
+    const st = await page.evaluate(() => ({ text: document.getElementById('status').textContent, warn: document.getElementById('status').classList.contains('warn') }));
+    check(`a ${name === 'quiet' ? 'very quiet' : 'clipped'} recording gets a tip with the result`, want.test(st.text) && st.warn, st.text);
+  }
+
   // Older saved names still work (Medium and Strong became Natural and Tight)
   for (const [old, now] of [['medium', 'natural'], ['strong', 'tight'], ['light', 'gentle']]) {
     await page.evaluate((old) => { localStorage.clear(); localStorage.setItem('cleanup', old); }, old);

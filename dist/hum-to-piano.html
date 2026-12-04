@@ -62,6 +62,9 @@ header p { margin: 8px 0 0; color: var(--muted); max-width: 60ch; }
 .status.err { color: var(--rec); }
 .meter { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
 .meter i { display: block; height: 100%; width: 0; background: var(--ok); transition: width 60ms linear; }
+.meter i[data-zone="quiet"] { background: var(--warn); }
+.meter i[data-zone="loud"] { background: var(--rec); }
+.status.warn { color: var(--warn); }
 .alt { display: flex; gap: 10px; flex-wrap: wrap; }
 .plan { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-top: 14px; border-top: 1px solid var(--line); }
 .plan-badge { font: 700 0.72rem var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--line); color: var(--muted); }
@@ -316,28 +319,6 @@ details.fine .tag { margin-left: 6px; }
       run += d[tau];
       d[tau] = run > 0 ? (d[tau] * tau) / run : 1;
     }
-  }
-
-  // YIN pitch estimate for one frame. Returns {f, conf} (f = 0 when unvoiced).
-  function yinFrame(buf, offset, win, minTau, maxTau, d, threshold) {
-    cmndf(buf, offset, win, maxTau, d);
-    let tau = -1;
-    for (let t = minTau; t <= maxTau; t++) {
-      if (d[t] < threshold) {
-        while (t + 1 <= maxTau && d[t + 1] < d[t]) t++;
-        tau = t;
-        break;
-      }
-    }
-    if (tau < 0) return { f: 0, conf: 0 };
-    let better = tau;
-    if (tau > 1 && tau < maxTau) {
-      const a = d[tau - 1], b = d[tau], c = d[tau + 1];
-      const den = a + c - 2 * b;
-      if (den !== 0) better = tau + (a - c) / (2 * den);
-    }
-    // f is in cycles per sample; the caller multiplies by the sample rate
-    return { f: 1 / better, conf: 1 - d[tau] };
   }
 
   // Probabilistic YIN (pYIN, Mauch and Dixon 2014). Plain YIN takes the first dip of d below
@@ -1130,46 +1111,140 @@ details.fine .tag { margin-left: 6px; }
     return { frames, notes: res.notes, tuningCents: res.tuningCents, driftCents: res.driftCents, key: res.key };
   }
 
-  // Live pitch of the latest bit of microphone sound (Choir Practice). The same YIN search
-  // and refinement as above, on one frame at the end of the buffer. Same range as the
-  // tracker: the lowest bass notes (F#1) up to the whistle notes of the highest voices (G7).
-  //   const det = liveDetector(sampleRate); det.need = samples it reads; det.detect(buf) -> {midi|null, rms, conf}
+  // Live pitch of the latest bit of microphone sound (Choir Practice), found the same way as
+  // in recordings (pitchTracker above), as far as a live stream allows:
+  //  - pYIN candidates with the octave guard, on a half-rate copy; high voices (above 500 Hz)
+  //    are searched again at full rate
+  //  - the loudness gate and the rough-voices rule, judged from the sound so far (a noise floor
+  //    that learns as it goes, and the loudest of the last 150 ms)
+  //  - the best path, run forwards only: each call extends it by one step and answers with
+  //    where it is now, so one odd frame cannot throw the pitch an octave or drop the voice
+  // Same range as the tracker: the lowest bass notes (F#1) up to the whistle notes (G7).
+  //   const det = liveDetector(sampleRate); det.need = samples it reads
+  //   det.detect(buf, now) -> {midi|null, rms, conf}; now = seconds (default: 12 ms per call)
+  //   det.reset() starts afresh (forgets the path and the noise floor)
   function liveDetector(sr, opts) {
     opts = opts || {};
     const minF = opts.minF || 45, maxF = opts.maxF || 3500;
-    const threshold = opts.threshold || 0.15;
     const f = sr >= 32000 ? 2 : 1; // search at half rate when the rate is high: 4x less work
     const sr2 = sr / f;
     const win = Math.round(sr2 * (opts.winSec || 0.025));
     const minTau = Math.max(2, Math.floor(sr2 / maxF)), maxTau = Math.ceil(sr2 / minF);
     const need = (win + maxTau + 2) * f;
-    const d = new Float32Array(maxTau + 2);
+    const d = new Float32Array(maxTau + 3);
     const half = new Float32Array(win + maxTau + 2);
     const fullWin = win * f;
-    // Very high notes are checked again at full rate: at half rate their period is only a few
-    // samples, the dip can miss the threshold, and the search lands an octave down (so any
-    // pitch found above 700 Hz is checked; the true one could be 1400 Hz or more).
-    const highBelow = Math.round(sr / 700), fullMin = Math.max(2, Math.floor(sr / maxF));
-    const dFull = new Float32Array(Math.ceil(1.25 * highBelow) + 6);
+    const fullMin = Math.max(2, Math.floor(sr / maxF));
+    const highBelow = sr / 500; // full-rate periods shorter than this are searched again at full rate
+    const fullLim = Math.ceil(2.6 * highBelow) + 2;
+    const dFull = new Float32Array(fullLim + 3);
+    const b = opts.beta || 11.3;
+    const guard = opts.octaveGuard === undefined ? [2, 0.02] : opts.octaveGuard;
+    const rough = opts.roughVoices !== false;
+    const K = 6;
+    const tmpT = new Float32Array(32), tmpP = new Float32Array(32), tmpV = new Float32Array(32);
+    // best path costs, as in bestPath (per step: a call every 12 ms is close to its 10 ms frames)
+    const JUMP = 1.0, SWITCH = 4.0, MEM = 0.25, MEMT = 0.3, FREE = 0.25, EPS = 1e-4;
+    let prev, prevU, started, uMidi, uSince, lastT, floorDb, peakDb, hist;
+    function reset() {
+      prev = []; prevU = 0; started = false; uMidi = NaN; uSince = Infinity;
+      lastT = null; floorDb = Infinity; peakDb = -Infinity; hist = [];
+    }
+    reset();
+
+    // This frame's candidates: [{tau (full-rate period), midi, p, val}], most likely first
+    function candidates(buf, off) {
+      let n, scale = f;
+      if (f === 2) {
+        halfRate(buf, off, half.length, half);
+        cmndf(half, 0, win, maxTau + 1, d);
+      } else cmndf(buf, off, win, maxTau + 1, d);
+      n = pyinDips(d, minTau, maxTau, b, tmpT, tmpP, tmpV, 32, guard);
+      let top = -1;
+      for (let i = 0; i < n; i++) if (top < 0 || tmpP[i] > tmpP[top]) top = i;
+      if (f === 2 && top >= 0 && 2 * tmpT[top] < highBelow) {
+        const lim = Math.min(fullLim, Math.ceil(2 * tmpT[top] * 2.6) + 2);
+        cmndf(buf, off, fullWin, lim + 1, dFull);
+        n = pyinDips(dFull, fullMin, lim, b, tmpT, tmpP, tmpV, 32, guard);
+        scale = 1;
+      }
+      const out = [];
+      for (let i = 0; i < n; i++) out.push({ tau: scale * tmpT[i], midi: freqToMidi(sr / (scale * tmpT[i])), p: tmpP[i], val: tmpV[i] });
+      return out.sort((x, y) => y.p - x.p).slice(0, K);
+    }
+
+    // One step of the best path; returns the candidate it is on now (null = no pitch)
+    function step(cands, dt) {
+      let vsum = 0;
+      for (const c of cands) vsum += c.p;
+      let bu = 0, fu = -1;
+      if (started) {
+        bu = prevU;
+        for (let i = 0; i < prev.length; i++) { const c = prev[i].cost + SWITCH; if (c < bu) { bu = c; fu = i; } }
+      }
+      const curU = bu - Math.log(Math.max(EPS, 1 - Math.min(1, vsum)));
+      const memOn = uSince < MEMT && !isNaN(uMidi);
+      for (const c of cands) {
+        let best = SWITCH * 0.5;
+        if (started) {
+          best = prevU + SWITCH + (memOn ? MEM * Math.min(12, Math.abs(c.midi - uMidi)) * (1 - uSince / MEMT) : 0);
+          for (const q of prev) { const x = q.cost + JUMP * Math.max(0, Math.abs(c.midi - q.midi) - FREE); if (x < best) best = x; }
+        }
+        c.cost = best - Math.log(Math.max(EPS, c.p));
+      }
+      // memory of the pitch before a break follows the best way into "no pitch"
+      if (started) {
+        if (fu >= 0) { uMidi = prev[fu].midi; uSince = dt; } else uSince += dt;
+      }
+      let mn = curU;
+      for (const c of cands) if (c.cost < mn) mn = c.cost;
+      for (const c of cands) c.cost -= mn;
+      prev = cands; prevU = curU - mn; started = true;
+      let pick = null, bc = prevU;
+      for (const c of cands) if (c.cost < bc) { bc = c.cost; pick = c; }
+      return pick;
+    }
+
     return {
       need,
-      detect(buf) {
+      reset,
+      detect(buf, now) {
         const off = buf.length - need;
         if (off < 0) return { midi: null, rms: 0, conf: 0 };
+        const t = now !== undefined ? now : lastT === null ? 0 : lastT + 0.012;
+        const dt = lastT === null ? 0.012 : Math.min(1, Math.max(0.001, t - lastT));
+        lastT = t;
         let e = 0;
         for (let i = 0; i < fullWin; i++) { const x = buf[off + i]; e += x * x; }
         const rms = Math.sqrt(e / fullWin);
-        if (rms < 1e-4) return { midi: null, rms, conf: 0 };
-        const r = f === 2 ? yinFrame(halfRate(buf, off, half.length, half), 0, win, minTau, maxTau, d, threshold)
-          : yinFrame(buf, off, win, minTau, maxTau, d, threshold);
-        if (!(r.f > 0)) return { midi: null, rms, conf: 0 };
-        let t0 = f / r.f; // period at full rate
-        if (f === 2 && t0 < highBelow) {
-          const r2 = yinFrame(buf, off, fullWin, fullMin, Math.min(dFull.length - 2, Math.ceil(t0 * 1.25) + 2), dFull, threshold);
-          if (r2.f > 0) t0 = 1 / r2.f;
+        const db = 20 * Math.log10(rms + 1e-9);
+        // Loudness gate: the noise floor drops at once and creeps up 1 dB a second, and is never
+        // above 25 dB below the loudest lately (which lets go 3 dB a second)
+        floorDb = db < floorDb ? db : floorDb + Math.min(db - floorDb, dt);
+        peakDb = Math.max(db, peakDb - 3 * dt);
+        const lo = Math.max(Math.min(floorDb, peakDb - 25) + 3, -80), gx = (db - lo) / 9;
+        const gate = gx <= 0 ? 0 : gx >= 1 ? 1 : gx * gx * (3 - 2 * gx);
+        // How close this is to the loudest of the last 150 ms (rough voices, below)
+        hist.push(t, db);
+        while (hist.length > 2 && hist[0] < t - 0.15) hist.splice(0, 2);
+        let mx = db;
+        for (let i = 1; i < hist.length; i += 2) if (hist[i] > mx) mx = hist[i];
+        const nx = (db - mx + 16) / 8, near = nx <= 0 ? 0 : nx >= 1 ? 1 : nx;
+
+        const cands = rms < 1e-4 || gate <= 0 ? [] : candidates(buf, off);
+        let psum = 0, dmin = 1;
+        for (const c of cands) { c.p *= gate; psum += c.p; if (c.val < dmin) dmin = c.val; }
+        // Rough voices: sound that still clearly repeats and is near the loudest lately counts as voice
+        if (rough && cands.length && psum > 0) {
+          const x = (0.65 - dmin) / 0.4;
+          const want = (x <= 0 ? 0 : x >= 1 ? 1 : x) * gate * near;
+          if (want > psum) for (const c of cands) c.p *= want / psum;
         }
+        const pick = step(cands, dt);
+        if (!pick) return { midi: null, rms, conf: 0 };
+        const t0 = pick.tau;
         const period = refinePeriod(buf, off, fullWin, Math.max(2, Math.floor(t0) - 2 * f), Math.ceil(t0) + 2 * f);
-        return { midi: freqToMidi(sr / period), rms, conf: r.conf };
+        return { midi: freqToMidi(sr / period), rms, conf: 1 - pick.val };
       },
     };
   }
@@ -2130,6 +2205,105 @@ details.fine .tag { margin-left: 6px; }
 
 </script>
 <script>
+// Microphone level and plain-words tips, shared by Hum to Piano, Auto Harmony and Choir Practice:
+// a voice that is too quiet, too loud (clipping) or buried in background noise gives poor notes.
+// Works in the browser and in Node (for tests). No dependencies.
+//   const m = MicLevel.meter(sampleRate); m.feed(samples) with each new block of sound
+//   m.read() -> {db, fill (0..1 for a meter, -60..0 dB), zone: 'wait'|'good'|'quiet'|'loud', tip: text|null}
+//   MicLevel.check(samples, sampleRate) -> {kind: 'quiet'|'loud'|'noisy', tip} or null, for a whole take
+(function (root) {
+  'use strict';
+  const QUIET_DB = -42; // a voice below this (RMS, dB below full scale) is hard to pick out
+  const CLIP = 0.98;    // samples this close to full scale have been cut off (distortion)
+  const SNR_DB = 15;    // a voice less than this far above the room's own noise is buried in it
+  const NOISE_DB = -50; // ...when the room itself is louder than this (else the voice is just quiet)
+  const BLOCK = 0.05;   // judged in 50 ms blocks
+  const TIPS = {
+    quiet: 'Hard to hear you: sing closer to the microphone or a little louder.',
+    loud: 'Too loud: the sound is distorting. Move back a little or sing a little softer.',
+    noisy: 'Lots of background noise: a quieter spot gives cleaner notes.',
+  };
+  const AFTER = {
+    quiet: 'Your recording was very quiet, so some notes may be missing. Next time, sing closer to the microphone.',
+    loud: 'Your recording was so loud that it distorted, which can throw notes off. Next time, move back a little.',
+    noisy: 'Your recording had a lot of background noise, so some notes may be off. A quieter spot helps.',
+  };
+  const dbOf = (ms) => 10 * Math.log10(ms + 1e-12);
+
+  // What is wrong, if anything, given the voice level, the room's noise and the clipped blocks
+  function judge(voice, floor, clips) {
+    if (clips >= 2) return 'loud';
+    if (voice < QUIET_DB) return 'quiet';
+    if (voice - floor < SNR_DB) return floor > NOISE_DB ? 'noisy' : 'quiet';
+    return null;
+  }
+
+  function meter(sr) {
+    const step = Math.max(1, Math.round(sr * BLOCK));
+    let acc = 0, n = 0, peak = 0, t = 0, prevDb = null, floor = Infinity, shown = -60;
+    const blocks = []; // [t, dB, clipped] of the last 3 s
+    let out = { db: -120, fill: 0, zone: 'wait', tip: null };
+    function close() {
+      t += BLOCK;
+      const db = dbOf(acc / n);
+      // the room's noise: the quietest 100 ms so far (a pause, or before you start)
+      if (prevDb !== null) floor = Math.min(floor, (db + prevDb) / 2);
+      prevDb = db;
+      blocks.push([t, db, peak >= CLIP]);
+      while (blocks.length && blocks[0][0] <= t - 3) blocks.shift();
+      let voice = -120, clips = 0;
+      for (const b of blocks) { if (b[1] > voice) voice = b[1]; if (b[2] && b[0] > t - 2) clips++; }
+      // the meter jumps up at once and falls back gently
+      shown = Math.max(db, shown - 1.5);
+      const kind = clips >= 2 ? 'loud' : t < 3 ? null : judge(voice, floor, clips);
+      out = {
+        db, fill: Math.max(0, Math.min(1, (shown + 60) / 60)),
+        zone: kind === 'loud' ? 'loud' : kind ? 'quiet' : t < 3 ? 'wait' : 'good',
+        tip: kind ? TIPS[kind] : null,
+      };
+      acc = 0; n = 0; peak = 0;
+    }
+    return {
+      feed(x) {
+        for (let i = 0; i < x.length; i++) {
+          const v = x[i];
+          acc += v * v; n++;
+          const a = v < 0 ? -v : v;
+          if (a > peak) peak = a;
+          if (n >= step) close();
+        }
+      },
+      read() { return out; },
+    };
+  }
+
+  // A whole take: the voice is its loud blocks (95th percentile), the room its quietest 100 ms
+  function check(x, sr) {
+    const step = Math.max(1, Math.round(sr * BLOCK));
+    const dbs = [];
+    let clips = 0;
+    for (let s = 0; s + step <= x.length; s += step) {
+      let e = 0, pk = 0;
+      for (let i = s; i < s + step; i++) { const v = x[i]; e += v * v; const a = v < 0 ? -v : v; if (a > pk) pk = a; }
+      dbs.push(dbOf(e / step));
+      if (pk >= CLIP) clips++;
+    }
+    if (dbs.length < 10) return null; // under half a second: nothing to judge
+    let floor = Infinity;
+    for (let i = 1; i < dbs.length; i++) floor = Math.min(floor, (dbs[i] + dbs[i - 1]) / 2);
+    const voice = dbs.slice().sort((a, b) => a - b)[Math.floor(dbs.length * 0.95)];
+    // clipped in at least 3 blocks, and in at least 1% of them: more than a stray click
+    const kind = judge(voice, floor, clips >= 3 && clips >= dbs.length * 0.01 ? 2 : 0);
+    return kind ? { kind, tip: AFTER[kind] } : null;
+  }
+
+  const api = { meter, check, TIPS, AFTER };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.MicLevel = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
 (function () {
   'use strict';
   const E = window.HumEngine;
@@ -2172,7 +2346,18 @@ details.fine .tag { margin-left: 6px; }
   // samples: 16 kHz copy for finding pitch; hq: a better copy (up to 32 kHz) for listening and retuning
   const state = { busy: false, tune: null, samples: null, hq: null, frames: [], notes: [], key: null, corr: null, tuned: null, version: 0, voice: null, tuning: 0, source: '', playing: [], playhead: null, active: -1 };
 
-  function setStatus(msg, err) { statusEl.textContent = msg; statusEl.classList.toggle('err', !!err); }
+  function setStatus(msg, err) { statusEl.textContent = msg; statusEl.classList.toggle('err', !!err); statusEl.classList.remove('warn'); }
+  // While recording: the level meter, and a tip in place of the prompt when the voice is too
+  // quiet, too loud or buried in noise (src/level.js)
+  function showLevel(lv, prompt) {
+    const st = lv.meter.read();
+    $('meter').style.width = Math.round(st.fill * 100) + '%';
+    $('meter').dataset.zone = st.zone;
+    if (st.tip === lv.tip) return;
+    lv.tip = st.tip;
+    setStatus(st.tip || prompt);
+    statusEl.classList.toggle('warn', !!st.tip);
+  }
 
   // ---------- Analysis ----------
   async function run(samples, source, hq) {
@@ -2826,7 +3011,9 @@ details.fine .tag { margin-left: 6px; }
       const limit = !cut ? '' : plan === 'free'
         ? ` The Free plan uses the first ${fmtTime(maxSec())}. Pro takes whole songs up to 5 minutes.`
         : ` Pro uses the first 5 minutes of a recording.`;
-      setStatus((state.notes.length ? `Found ${state.notes.length} notes in ${file.name}.` : 'No clear notes found in that file.') + limit);
+      const chk = MicLevel.check(decoded.getChannelData(0), decoded.sampleRate);
+      setStatus((state.notes.length ? `Found ${state.notes.length} notes in ${file.name}.` : 'No clear notes found in that file.') + (chk ? ' ' + chk.tip : '') + limit);
+      statusEl.classList.toggle('warn', !!chk);
     } catch (err) {
       console.error(err);
       setStatus("That file couldn't be read as audio. Try an .m4a, .mp3 or .wav voice memo.", true);
@@ -2849,11 +3036,13 @@ details.fine .tag { margin-left: 6px; }
     const proc = ac.createScriptProcessor(4096, 1, 1);
     const chunks = [];
     const sink = ac.createGain(); sink.gain.value = 0;
+    const prompt = plan === 'pro' ? 'Sing or hum your song. Tap Stop when you are done.' : 'Hum now. Tap Stop when you are done.';
+    const lv = { meter: MicLevel.meter(ac.sampleRate), tip: null };
     proc.onaudioprocess = (ev) => {
       const d = ev.inputBuffer.getChannelData(0);
       chunks.push(new Float32Array(d));
-      let e = 0; for (let i = 0; i < d.length; i++) e += d[i] * d[i];
-      $('meter').style.width = Math.min(100, Math.sqrt(e / d.length) * 400) + '%';
+      lv.meter.feed(d);
+      showLevel(lv, prompt);
     };
     srcNode.connect(proc); proc.connect(sink); sink.connect(ac.destination);
     const t0 = performance.now();
@@ -2863,7 +3052,7 @@ details.fine .tag { margin-left: 6px; }
     $('recLabel').textContent = 'Stop';
     $('recTitle').textContent = 'Listening…';
     const limit = maxSec();
-    setStatus(plan === 'pro' ? 'Sing or hum your song. Tap Stop when you are done.' : 'Hum now. Tap Stop when you are done.');
+    setStatus(prompt);
     const ring = $('ring');
     const tick = () => {
       if (!rec) return;
@@ -2885,17 +3074,19 @@ details.fine .tag { margin-left: 6px; }
     $('recBtn').setAttribute('aria-label', 'Start recording');
     $('recLabel').textContent = 'Record';
     $('recTitle').textContent = 'Tap to hum again';
-    $('meter').style.width = '0';
+    $('meter').style.width = '0'; delete $('meter').dataset.zone;
     $('ring').style.strokeDashoffset = '320.4';
     const total = r.chunks.reduce((a, c) => a + c.length, 0);
     const ac = audio();
     const buf = ac.createBuffer(1, Math.max(1, total), r.rate);
     const ch = buf.getChannelData(0);
     let o = 0; for (const c of r.chunks) { ch.set(c, o); o += c.length; }
+    const chk = MicLevel.check(ch, r.rate); // too quiet, too loud or noisy: say so with the result
     const p = await prepare(buf);
     await run(p.samples, 'Your recording, ' + fmtTime(total / r.rate), p.hq);
     const upsell = r.hitLimit && plan === 'free' ? ' Free records 10 seconds. Try Pro to record whole songs up to 5 minutes.' : '';
-    setStatus((state.notes.length ? `Found ${state.notes.length} notes. Press “Play on piano” to hear them, or “Play tuned voice” to hear yourself in tune.` : 'No clear notes found. Try humming louder or closer to the microphone.') + upsell, !state.notes.length);
+    setStatus((state.notes.length ? `Found ${state.notes.length} notes. Press “Play on piano” to hear them, or “Play tuned voice” to hear yourself in tune.${chk ? ' ' + chk.tip : ''}` : `No clear notes found. ${chk ? chk.tip : 'Try humming louder or closer to the microphone.'}`) + upsell, !state.notes.length);
+    if (chk && state.notes.length) statusEl.classList.add('warn');
   }
   $('recBtn').addEventListener('click', () => { if (state.busy) return; rec ? stopRec() : startRec(); });
 

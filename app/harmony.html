@@ -62,6 +62,9 @@ header p { margin: 8px 0 0; color: var(--muted); max-width: 60ch; }
 .status.err { color: var(--rec); }
 .meter { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
 .meter i { display: block; height: 100%; width: 0; background: var(--ok); transition: width 60ms linear; }
+.meter i[data-zone="quiet"] { background: var(--warn); }
+.meter i[data-zone="loud"] { background: var(--rec); }
+.status.warn { color: var(--warn); }
 .alt { display: flex; gap: 10px; flex-wrap: wrap; }
 .plan { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-top: 14px; border-top: 1px solid var(--line); }
 .plan-badge { font: 700 0.72rem var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--line); color: var(--muted); }
@@ -300,6 +303,9 @@ body.is-pro .pro-tag { display: none; }
 </script>
 <script>
 /*SONGS*/
+</script>
+<script>
+/*LEVEL*/
 </script>
 <script>
 /*HARMONY*/
@@ -933,7 +939,18 @@ body.is-pro .pro-tag { display: none; }
 
   // ---------- Recording (same as Hum to Piano) ----------
   const statusEl = $('status');
-  function setStatus(msg, err) { statusEl.textContent = msg; statusEl.classList.toggle('err', !!err); }
+  function setStatus(msg, err) { statusEl.textContent = msg; statusEl.classList.toggle('err', !!err); statusEl.classList.remove('warn'); }
+  // While recording: the level meter, and a tip in place of the prompt when the voice is too
+  // quiet, too loud or buried in noise (src/level.js)
+  function showLevel(lv, prompt) {
+    const st = lv.meter.read();
+    $('meter').style.width = Math.round(st.fill * 100) + '%';
+    $('meter').dataset.zone = st.zone;
+    if (st.tip === lv.tip) return;
+    lv.tip = st.tip;
+    setStatus(st.tip || prompt);
+    statusEl.classList.toggle('warn', !!st.tip);
+  }
   async function toMono16k(audioBuffer) {
     const len = Math.ceil(Math.min(audioBuffer.duration, maxSec()) * SR);
     const off = new OfflineAudioContext(1, Math.max(1, len), SR);
@@ -955,7 +972,9 @@ body.is-pro .pro-tag { display: none; }
       const decoded = await audio().decodeAudioData(await file.arrayBuffer());
       const cut = decoded.duration > maxSec() + 0.5;
       await run(await toMono16k(decoded), file.name + (cut ? ` (first ${fmtTime(maxSec())})` : ''));
-      setStatus(doneMsg() + (!cut ? '' : plan.isPro() ? ' Pro uses the first 5 minutes.' : ` Free uses the first ${fmtTime(maxSec())}. Pro takes whole songs up to 5 minutes.`), !state.arr);
+      const chk = MicLevel.check(decoded.getChannelData(0), decoded.sampleRate);
+      setStatus(doneMsg() + (chk ? ' ' + chk.tip : '') + (!cut ? '' : plan.isPro() ? ' Pro uses the first 5 minutes.' : ` Free uses the first ${fmtTime(maxSec())}. Pro takes whole songs up to 5 minutes.`), !state.arr);
+      if (chk && state.arr) statusEl.classList.add('warn');
     } catch (err) {
       console.error(err);
       setStatus("That file couldn't be read as audio. Try an .m4a, .mp3 or .wav voice memo.", true);
@@ -973,18 +992,20 @@ body.is-pro .pro-tag { display: none; }
     const proc = ac.createScriptProcessor(4096, 1, 1);
     const chunks = [];
     const sink = ac.createGain(); sink.gain.value = 0;
+    const prompt = 'Sing your melody. Tap Stop when you are done.';
+    const lv = { meter: MicLevel.meter(ac.sampleRate), tip: null };
     proc.onaudioprocess = (ev) => {
       const d = ev.inputBuffer.getChannelData(0);
       chunks.push(new Float32Array(d));
-      let en = 0; for (let i = 0; i < d.length; i++) en += d[i] * d[i];
-      $('meter').style.width = Math.min(100, Math.sqrt(en / d.length) * 400) + '%';
+      lv.meter.feed(d);
+      showLevel(lv, prompt);
     };
     srcNode.connect(proc); proc.connect(sink); sink.connect(ac.destination);
     const t0 = performance.now();
     rec = { stream, srcNode, proc, sink, chunks, rate: ac.sampleRate, timer: 0 };
     $('recBtn').classList.add('live'); $('recBtn').setAttribute('aria-label', 'Stop recording'); $('recLabel').textContent = 'Stop';
     const limit = maxSec();
-    setStatus('Sing your melody. Tap Stop when you are done.');
+    setStatus(prompt);
     const tick = () => {
       if (!rec) return;
       const el = (performance.now() - t0) / 1000;
@@ -1003,13 +1024,15 @@ body.is-pro .pro-tag { display: none; }
     r.stream.getTracks().forEach((t) => t.stop());
     $('recBtn').classList.remove('live'); $('recBtn').setAttribute('aria-label', 'Start recording'); $('recLabel').textContent = 'Record';
     $('recTitle').textContent = 'Tap to sing again';
-    $('meter').style.width = '0'; $('ring').style.strokeDashoffset = '320.4';
+    $('meter').style.width = '0'; delete $('meter').dataset.zone; $('ring').style.strokeDashoffset = '320.4';
     const total = r.chunks.reduce((s, c) => s + c.length, 0);
     const buf = audio().createBuffer(1, Math.max(1, total), r.rate);
     const ch = buf.getChannelData(0);
     let o = 0; for (const c of r.chunks) { ch.set(c, o); o += c.length; }
+    const chk = MicLevel.check(ch, r.rate); // too quiet, too loud or noisy: say so with the result
     await run(await toMono16k(buf), 'Your recording, ' + fmtTime(total / r.rate));
-    setStatus(doneMsg() + (r.hitLimit && !plan.isPro() ? ' Free records 10 seconds. Try Pro to harmonize whole songs up to 5 minutes.' : ''), !state.arr);
+    setStatus(doneMsg() + (chk ? ' ' + chk.tip : '') + (r.hitLimit && !plan.isPro() ? ' Free records 10 seconds. Try Pro to harmonize whole songs up to 5 minutes.' : ''), !state.arr);
+    if (chk && state.arr) statusEl.classList.add('warn');
   }
   $('recBtn').addEventListener('click', () => { if (state.busy) return; rec ? stopRec() : startRec(); });
 

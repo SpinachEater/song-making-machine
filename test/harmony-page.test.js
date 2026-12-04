@@ -25,6 +25,20 @@ const shots = process.argv[2];
   await page.waitForFunction(() => window.__harmony && window.__harmony.state.arr, null, { timeout: 20000 });
 
   const chords = async () => (await page.$$eval('#chords .chord b', (els) => els.map((e) => e.textContent))).join(' ');
+
+  // Level tips: a recording that is far too quiet gets a tip with the result
+  {
+    const fs = require('fs'), os = require('os');
+    const take = require('./singers.js').take(1);
+    const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'harmony-level-')), 'quiet-take.wav');
+    fs.writeFileSync(f, require('../src/tune.js').wav(take.samples.map((s) => s * 0.01), take.sr));
+    await page.setInputFiles('#fileIn', f);
+    await page.waitForFunction(() => /quiet-take/.test(window.__harmony.state.source || '') && /Found|Not enough/.test(document.getElementById('status').textContent), null, { timeout: 30000 });
+    const st = await page.evaluate(() => ({ text: document.getElementById('status').textContent, warn: document.getElementById('status').classList.contains('warn') }));
+    check('a very quiet recording gets a tip with the result', /very quiet/.test(st.text), st.text);
+    await page.click('#sampleBtn');
+    await page.waitForFunction(() => /Loaded the example/.test(document.getElementById('status').textContent), null, { timeout: 20000 });
+  }
   check('example melody gets C G Am F', (await chords()) === 'C G Am F', await chords());
   check('key and tempo shown', /C major · 4\/4 · ♩ = 10\d/.test(await page.textContent('#facts')), await page.textContent('#facts'));
   const parts = await page.evaluate(() => window.__harmony.state.arr.parts.map((p) => p.name + ':' + p.notes.length));
